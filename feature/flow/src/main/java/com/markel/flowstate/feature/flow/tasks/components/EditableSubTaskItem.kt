@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -67,6 +68,7 @@ import com.markel.flowstate.feature.flow.tasks.util.asColor
 import com.markel.flowstate.feature.flow.tasks.util.flagIconRes
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun EditableSubTaskItem(
     subTask: SubTask,
@@ -336,7 +338,7 @@ fun EditableSubTaskItem(
                                 dueDate = editedDueDate,
                                 onDueDateChange = { editedDueDate = it },
                                 showLabel = true,
-                                filled = true
+                                filled = false
                             )
                         }
 
@@ -369,7 +371,7 @@ fun EditableSubTaskItem(
                                     }
                                 },
                                 enabled = editedTitle.isNotBlank(),
-                                modifier = Modifier.size(40.dp),
+                                shapes = IconButtonDefaults.shapes(),
                                 colors = IconButtonDefaults.filledIconButtonColors(
                                     containerColor = MaterialTheme.colorScheme.primary,
                                     disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant

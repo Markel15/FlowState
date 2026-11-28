@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +44,7 @@ import com.markel.flowstate.feature.flow.tasks.util.asColor
 import com.markel.flowstate.feature.flow.tasks.util.flagIconRes
 import kotlinx.coroutines.delay
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun TaskCreationSheetContent(
     title: String,
@@ -121,12 +122,12 @@ fun TaskCreationSheetContent(
                     dueDate = dueDate,
                     onDueDateChange = onDueDateChange,
                     showLabel = true,
-                    filled = true
+                    filled = false
                 )
                 ReminderSelector(
                     reminderTime = reminderTime,
                     onReminderTimeChange = onReminderTimeChange,
-                    filled = true
+                    filled = false
                 )
                 IconButton(onClick = {
                     val nextPriority = when(priority) {
@@ -151,7 +152,7 @@ fun TaskCreationSheetContent(
             FilledIconButton(
                 onClick = { if (title.isNotBlank()) onSave(title, description, priority, dueDate, reminderTime) },
                 enabled = title.isNotBlank(),
-                modifier = Modifier.size(44.dp),
+                shapes = IconButtonDefaults.shapes(),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(
