@@ -153,6 +153,7 @@ fun TaskCreationSheetContent(
                 onClick = { if (title.isNotBlank()) onSave(title, description, priority, dueDate, reminderTime) },
                 enabled = title.isNotBlank(),
                 shapes = IconButtonDefaults.shapes(),
+                modifier = Modifier.size(44.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 Icon(
