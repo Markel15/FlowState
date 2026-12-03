@@ -1,4 +1,4 @@
-package com.markel.flowstate.feature.calendar.components.calendarview
+package com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kizitonwose.calendar.core.CalendarDay
 import com.kizitonwose.calendar.core.DayPosition
+
+/** Fixed height of a single day cell, shared by the month and week views. */
+val CalendarDayCellHeight = 39.dp
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -55,7 +58,7 @@ fun DayCell(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(39.dp),
+            .height(CalendarDayCellHeight),
         contentAlignment = Alignment.Center
     ) {
         Box(modifier = Modifier

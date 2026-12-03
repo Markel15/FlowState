@@ -1,4 +1,4 @@
-package com.markel.flowstate.feature.calendar.components.calendarview
+package com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,21 +24,34 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kizitonwose.calendar.core.WeekDay
 
+/**
+ * Week row cell. It deliberately mirrors [DayCell]'s styling rules (page
+ * month gating for selection, today emphasis, task dots and dimming) so that
+ * the week row is pixel-identical to the month grid's row with the same
+ * dates — that's what makes the collapse swap imperceptible.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WeekDayCell(
     day: WeekDay,
     isSelected: Boolean,
+    // Whether the day belongs to the page month (the selected date's month).
+    // Equivalent to DayCell's `position == DayPosition.MonthDate`.
+    isInPageMonth: Boolean,
     hasTasks: Boolean,
     isToday: Boolean,
     onClick: () -> Unit
 ) {
     val shape = MaterialShapes.Pill.toShape()
 
+    val showSelection = isSelected && isInPageMonth
+    val isTodayEmphasis = isToday && isInPageMonth
+    val showDot = hasTasks && isInPageMonth
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(39.dp),
+            .height(CalendarDayCellHeight),
         contentAlignment = Alignment.Center
     ) {
         Box(
@@ -47,8 +60,8 @@ fun WeekDayCell(
                 .clip(shape)
                 .background(
                     color = when {
-                        isSelected -> MaterialTheme.colorScheme.primary
-                        isToday -> MaterialTheme.colorScheme.surfaceVariant
+                        showSelection -> MaterialTheme.colorScheme.primary
+                        isTodayEmphasis -> MaterialTheme.colorScheme.surfaceVariant
                         else -> Color.Transparent
                     },
                     shape = shape
@@ -59,18 +72,18 @@ fun WeekDayCell(
             Text(
                 modifier = Modifier.align(Alignment.Center),
                 text = day.date.dayOfMonth.toString(),
-                fontSize = 15.sp,
-                color = if (isSelected)
-                    MaterialTheme.colorScheme.onPrimary
-                else if (isToday)
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                else
-                    MaterialTheme.colorScheme.onSurface,
-                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Normal
+                fontSize = 16.sp,
+                color = when {
+                    showSelection -> MaterialTheme.colorScheme.onPrimary
+                    isTodayEmphasis -> MaterialTheme.colorScheme.onSurfaceVariant
+                    isInPageMonth -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
+                },
+                fontWeight = if (showSelection || isTodayEmphasis) FontWeight.Bold else FontWeight.Normal
             )
 
             // Dot if there are tasks
-            if (hasTasks) {
+            if (showDot) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Box(
                     modifier = Modifier
@@ -79,7 +92,7 @@ fun WeekDayCell(
                         .size(3.5.dp)
                         .clip(CircleShape)
                         .background(
-                            if (isSelected)
+                            if (showSelection)
                                 MaterialTheme.colorScheme.onPrimary
                             else
                                 MaterialTheme.colorScheme.primary
