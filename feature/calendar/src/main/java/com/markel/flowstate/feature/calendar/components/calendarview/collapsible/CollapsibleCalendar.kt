@@ -69,6 +69,8 @@ fun CollapsibleCalendar(
     today: LocalDate,
     firstDayOfWeek: DayOfWeek,
     onDateSelected: (LocalDate) -> Unit,
+    monthDayMemory: Map<YearMonth, LocalDate> = emptyMap(),
+    weekDayMemory: Map<LocalDate, LocalDate> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
@@ -124,19 +126,32 @@ fun CollapsibleCalendar(
         state.scrollToSelected(selectedDate)
     }
 
-    // Fluid behavior: while collapsed, paging the week row moves
-    // the selection to the same weekday of the newly visible week, so the
-    // header, the highlight and the task list all follow the swipe.
+    // Fluid behavior (page = selection context, both modes). Paging selects,
+    // in precedence order: 1) the day the user last picked INSIDE that page
+    // this session (monthDayMemory / weekDayMemory), 2) TODAY when the page
+    // is the current one, 3) the page's first day.
     val settledWeek = rememberFirstVisibleWeekAfterScroll(state.weekState)
     LaunchedEffect(settledWeek) {
         if (state.progress.value < 0.99f) return@LaunchedEffect
         val visibleWeekStart = settledWeek.days.first().date
         val selectedWeekStart = selectedDate
             .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
-        val weekDiff = ChronoUnit.WEEKS.between(visibleWeekStart, selectedWeekStart)
-        if (weekDiff != 0L) {
-            onDateSelected(selectedDate.plusWeeks(weekDiff))
-        }
+        if (visibleWeekStart == selectedWeekStart) return@LaunchedEffect
+        val target = weekDayMemory[visibleWeekStart]
+            ?: visibleWeekStart
+                .takeIf { !today.isBefore(it) && !today.isAfter(it.plusDays(6)) }
+                ?.let { today }
+            ?: visibleWeekStart
+        onDateSelected(target)
+    }
+    val settledMonth = rememberFirstVisibleMonthAfterScroll(state.monthState)
+    LaunchedEffect(settledMonth) {
+        if (state.progress.value > 0.001f) return@LaunchedEffect
+        val pagedMonth = settledMonth.yearMonth
+        if (pagedMonth == YearMonth.from(selectedDate)) return@LaunchedEffect
+        val target = monthDayMemory[pagedMonth]
+            ?: if (pagedMonth == YearMonth.from(today)) today else pagedMonth.atDay(1)
+        onDateSelected(target)
     }
 
     // Both calendars are ALWAYS composed

@@ -20,6 +20,7 @@ import com.kizitonwose.calendar.compose.weekcalendar.WeekCalendarState
 import com.kizitonwose.calendar.compose.weekcalendar.rememberWeekCalendarState
 import com.kizitonwose.calendar.core.OutDateStyle
 import com.kizitonwose.calendar.core.atStartOfMonth
+import java.time.temporal.TemporalAdjusters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -51,6 +52,7 @@ internal val FlingThreshold = 500.dp
 class CollapsibleCalendarState(
     val monthState: CalendarState,
     val weekState: WeekCalendarState,
+    private val firstDayOfWeek: DayOfWeek,
     private val scope: CoroutineScope,
     private val density: Density,
     // Saved so the collapsed/expanded choice survives process death.
@@ -272,7 +274,13 @@ class CollapsibleCalendarState(
                 monthState.animateScrollToMonth(targetMonth)
             }
         } else {
-            weekState.animateScrollToWeek(selectedDate)
+            val visibleWeekStart = weekState.firstVisibleWeek.days.first().date
+                .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+            val targetWeekStart = selectedDate
+                .with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+            if (targetWeekStart != visibleWeekStart) {
+                weekState.animateScrollToWeek(selectedDate)
+            }
             if (monthState.firstVisibleMonth.yearMonth != targetMonth) {
                 monthState.scrollToMonth(targetMonth)
             }
@@ -310,6 +318,6 @@ fun rememberCollapsibleCalendarState(
     val density = LocalDensity.current
 
     return remember(monthState, weekState) {
-        CollapsibleCalendarState(monthState, weekState, scope, density, wasCollapsed)
+        CollapsibleCalendarState(monthState, weekState, firstDayOfWeek, scope, density, wasCollapsed)
     }
 }

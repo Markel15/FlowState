@@ -8,8 +8,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +32,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.TemporalAdjusters
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -54,6 +58,19 @@ fun CalendarContent(
         firstDayOfWeek = firstDayOfWeek,
         firstVisibleWeekDate = selectedDate
     )
+
+    /*
+     * Paging back to a visited page restores that day instead of the page's first day.
+     */
+    var monthDayMemory by rememberSaveable { mutableStateOf(mapOf<YearMonth, LocalDate>()) }
+    var weekDayMemory by rememberSaveable { mutableStateOf(mapOf<LocalDate, LocalDate>()) }
+
+    val handleDateSelected: (LocalDate) -> Unit = { date ->
+        monthDayMemory = monthDayMemory + (YearMonth.from(date) to date)
+        weekDayMemory = weekDayMemory +
+            (date.with(TemporalAdjusters.previousOrSame(firstDayOfWeek)) to date)
+        onDateSelected(date)
+    }
 
     /*
      * List-anchored folding/unfolding.
@@ -156,13 +173,13 @@ fun CalendarContent(
             selectedDate = selectedDate,
             today = today,
             onTodayClick = {
-                onDateSelected(today)
+                handleDateSelected(today)
                 // The selection may already be today, so the state change alone
                 // wouldn't trigger a scroll — request it explicitly.
                 calendarState.scrollToSelected(today)
             },
             onDateSelected = { date ->
-                onDateSelected(date)
+                handleDateSelected(date)
                 // Picking an already-selected month must still scroll back to
                 // it (e.g. after swiping the grid somewhere else).
                 calendarState.scrollToSelected(date)
@@ -179,7 +196,9 @@ fun CalendarContent(
             selectedDate = selectedDate,
             today = today,
             firstDayOfWeek = firstDayOfWeek,
-            onDateSelected = onDateSelected
+            onDateSelected = handleDateSelected,
+            monthDayMemory = monthDayMemory,
+            weekDayMemory = weekDayMemory
         )
 
         // TASKS LIST
