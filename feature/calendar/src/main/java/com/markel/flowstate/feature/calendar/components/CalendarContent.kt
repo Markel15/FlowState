@@ -25,6 +25,8 @@ import com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.time.Duration.Companion.milliseconds
@@ -62,7 +64,8 @@ fun CalendarContent(
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y
-                return if (delta < 0f && calendarState.progress.value > 0.001f) {
+                // Fold whenever anything remains to fold
+                return if (delta < 0f && calendarState.progress.value < 0.999f) {
                     // Fold first (pre-positioning the hidden calendars once
                     // per fold cycle), hand any remainder to the list.
                     calendarState.ensureFoldPrepared(selectedDate)
@@ -115,38 +118,28 @@ fun CalendarContent(
     }
 
     /*
-     * Watchdog: the fold must NEVER rest at an intermediate position. Once no
-     * gesture and no animation is in flight for a short grace period, snap to
-     * the closest resting position.
-     *
-     * The grace period + re-check avoids interrupting a slow drag that is
-     * driving the fold from the task list.
+     * Watchdog (event-driven): the fold must NEVER rest at an intermediate
+     * position. It observes the PROGRESS itself, not the flags around it: to
+     * end up resting mid-way, the progress must change to a mid-value, and
+     * that change is an emission this flow cannot miss. The debounce is the
+     * grace period: while a drag is live, every frame emits and restarts the
+     * pending wait, so the check only runs once the progress has stopped moving.
      */
     val currentSelectedDate by rememberUpdatedState(selectedDate)
     LaunchedEffect(calendarState, listState) {
-        snapshotFlow {
-            Triple(
-                calendarState.isSettling,
-                calendarState.isDragging,
-                listState.isScrollInProgress,
-            )
-        }.collect { (settling, dragging, listScrolling) ->
-            if (!settling && !dragging && !listScrolling) {
+        snapshotFlow { calendarState.progress.value }
+            .filter { it > 0.0001f && it < 0.9999f } // only mid-states matter
+            .collectLatest {
+                delay(250.milliseconds) // debounce: live drags keep restarting this
+                calendarState.heartbeat()
                 val progress = calendarState.progress.value
-                if (progress > 0.001f && progress < 0.999f) {
-                    delay(150.milliseconds)
-                    if (!calendarState.isSettling &&
-                        !calendarState.isDragging &&
-                        !listState.isScrollInProgress
-                    ) {
-                        val restingProgress = calendarState.progress.value
-                        if (restingProgress > 0.001f && restingProgress < 0.999f) {
-                            calendarState.settleAsync(0f, currentSelectedDate)
-                        }
-                    }
+                val idle = !calendarState.isSettling &&
+                    !calendarState.isDragging &&
+                    !listState.isScrollInProgress
+                if (idle && progress > 0.0001f && progress < 0.9999f) {
+                    calendarState.settleAsync(0f, currentSelectedDate)
                 }
             }
-        }
     }
 
     Column(

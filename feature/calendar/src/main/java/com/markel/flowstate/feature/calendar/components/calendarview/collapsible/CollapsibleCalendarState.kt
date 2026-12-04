@@ -23,10 +23,13 @@ import com.kizitonwose.calendar.core.atStartOfMonth
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 // Fling velocities above this (in px/s) force the snap direction of the fold.
 internal val FlingThreshold = 500.dp
@@ -86,6 +89,31 @@ class CollapsibleCalendarState(
     private var dragJob: Job? = null
     private var settleJob: Job? = null
 
+    // Liveness of the direct drag gesture: refreshed on every drag event, so
+    // a stale mark proves the gesture is over even if isDragging got stuck
+    // (canceled gesture whose end callback never fired).
+    private var lastDragActivity: TimeSource.Monotonic.ValueTimeMark? = null
+
+    private fun markDragActivity() {
+        lastDragActivity = TimeSource.Monotonic.markNow()
+    }
+
+    /**
+     * Called by the idle watchdog right before its idle check: clears a
+     * stuck [isDragging] flag when no drag event has arrived recently. A
+     * live drag refreshes activity on every pointer event (~every 8–16 ms),
+     * so 150 ms of silence proves the gesture is over — even if its end
+     * callback was lost. The threshold MUST stay below the watchdog's
+     * debounce (250 ms), so a stale flag is provably clearable by the time
+     * the check runs.
+     */
+    fun heartbeat() {
+        val last = lastDragActivity
+        if (isDragging && (last == null || last.elapsedNow() > 150.milliseconds)) {
+            isDragging = false
+        }
+    }
+
     private val flingThresholdPx = with(density) { FlingThreshold.toPx() }
 
     private val settleSpec = spring<Float>(
@@ -105,6 +133,7 @@ class CollapsibleCalendarState(
         val applied = (current + deltaPx).coerceIn(geometry.minHeight, geometry.maxHeight) - current
         if (applied != 0f) {
             val next = geometry.progressAt(current + applied)
+            markDragActivity()
             // A new drag cancels any running settle animation…
             settleJob?.cancel()
             dragJob?.cancel()
@@ -151,6 +180,7 @@ class CollapsibleCalendarState(
 
     /** Halts any settle animation and marks the gesture as active. */
     fun onDragStarted(selectedDate: LocalDate) {
+        markDragActivity()
         isDragging = true
         settleJob?.cancel()
         dragJob?.cancel()
@@ -163,6 +193,7 @@ class CollapsibleCalendarState(
 
     /** Marks the gesture as over and snaps to the closest edge or the fling. */
     fun onDragStopped(velocityPx: Float, selectedDate: LocalDate) {
+        markDragActivity()
         isDragging = false
         settleAsync(velocityPx, selectedDate)
     }
@@ -193,7 +224,11 @@ class CollapsibleCalendarState(
             val targetMonth = YearMonth.from(selectedDate)
             if (target == 1f) {
                 // Place the selected week before revealing the week row.
-                weekState.scrollToWeek(selectedDate)
+                // Timeout-guarded: a pre-scroll must never be able to stall
+                // the settle (the worst case is a stale week on the swap,
+                // which the paging-sync effect corrects — never a stuck
+                // mid-state).
+                withTimeoutOrNull(100.milliseconds) { weekState.scrollToWeek(selectedDate) }
                 progress.animateTo(
                     1f,
                     settleSpec,
@@ -202,8 +237,10 @@ class CollapsibleCalendarState(
             } else {
                 // Place the selected month before revealing the grid (instant and
                 // invisible while mostly collapsed; a no-op if already there).
-                if (monthState.firstVisibleMonth.yearMonth != targetMonth) {
-                    monthState.scrollToMonth(targetMonth)
+                withTimeoutOrNull(100.milliseconds) {
+                    if (monthState.firstVisibleMonth.yearMonth != targetMonth) {
+                        monthState.scrollToMonth(targetMonth)
+                    }
                 }
                 progress.animateTo(
                     0f,

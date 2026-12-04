@@ -19,9 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
 import com.kizitonwose.calendar.compose.HorizontalCalendar
 import com.kizitonwose.calendar.compose.WeekCalendar
 import com.kizitonwose.calendar.core.atStartOfMonth
@@ -137,9 +139,8 @@ fun CollapsibleCalendar(
         }
     }
 
-    // Binary render swap at pixel-identical frames: the grid renders for ANY
-    // progress below full collapse (or an active drag).
-    val showGrid = progress < 1f || state.isDragging
+    // Both calendars are ALWAYS composed
+    val weekRender = progress >= 1f && !state.isDragging
 
     Box(
         modifier = modifier
@@ -153,45 +154,47 @@ fun CollapsibleCalendar(
                 onDragStopped = { velocity -> state.onDragStopped(velocity, selectedDate) },
             ),
     ) {
-        if (showGrid) {
-            HorizontalCalendar(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                    .offset {
-                        // Slide the grid so the anchor row is pinned to the
-                        // window's top edge while the window closes; rows
-                        // above slide out of view, rows below slide in behind
-                        // the pinned one. Read per-placement frame.
-                        IntOffset(0, -geometry.shiftAt(state.progress.value).roundToInt())
-                    },
-                state = state.monthState,
-                dayContent = { day ->
-                    DayCell(
-                        day = day,
-                        isSelected = selectedDate == day.date,
-                        hasTasks = tasksByDate[day.date]?.isNotEmpty() == true,
-                        isToday = day.date == today,
-                        onClick = { onDateSelected(day.date) },
-                    )
+        HorizontalCalendar(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(if (weekRender) 0f else 1f)
+                .graphicsLayer { alpha = if (weekRender) 0f else 1f }
+                .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                .offset {
+                    // Slide the grid so the anchor row is pinned to the
+                    // window's top edge while the window closes; rows
+                    // above slide out of view, rows below slide in behind
+                    // the pinned one. Read per-placement frame.
+                    IntOffset(0, -geometry.shiftAt(state.progress.value).roundToInt())
                 },
-            )
-        } else {
-            WeekCalendar(
-                modifier = Modifier.fillMaxWidth(),
-                state = state.weekState,
-                dayContent = { day ->
-                    val pageMonth = YearMonth.from(selectedDate)
-                    WeekDayCell(
-                        day = day,
-                        isSelected = selectedDate == day.date,
-                        isInPageMonth = YearMonth.from(day.date) == pageMonth,
-                        hasTasks = tasksByDate[day.date]?.isNotEmpty() == true,
-                        isToday = day.date == today,
-                        onClick = { onDateSelected(day.date) },
-                    )
-                },
-            )
-        }
+            state = state.monthState,
+            dayContent = { day ->
+                DayCell(
+                    day = day,
+                    isSelected = selectedDate == day.date,
+                    hasTasks = tasksByDate[day.date]?.isNotEmpty() == true,
+                    isToday = day.date == today,
+                    onClick = { onDateSelected(day.date) },
+                )
+            }
+        )
+        WeekCalendar(
+            modifier = Modifier
+                .fillMaxWidth()
+                .zIndex(if (weekRender) 1f else 0f)
+                .graphicsLayer { alpha = if (weekRender) 1f else 0f },
+            state = state.weekState,
+            dayContent = { day ->
+                val pageMonth = YearMonth.from(selectedDate)
+                WeekDayCell(
+                    day = day,
+                    isSelected = selectedDate == day.date,
+                    isInPageMonth = YearMonth.from(day.date) == pageMonth,
+                    hasTasks = tasksByDate[day.date]?.isNotEmpty() == true,
+                    isToday = day.date == today,
+                    onClick = { onDateSelected(day.date) },
+                )
+            }
+        )
     }
 }
