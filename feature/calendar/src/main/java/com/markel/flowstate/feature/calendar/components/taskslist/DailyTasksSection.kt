@@ -22,6 +22,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -65,14 +66,30 @@ fun DailyTasksSection(
         buildWeekBlocks(startDate, tasksByDate)
     }
 
-    LaunchedEffect(startDate) {
-        val targetKey = weekKeyFor(startDate)
-        val targetIndex = weeks.indexOfFirst { it.weekKey == targetKey }.takeIf { it >= 0 } ?: 0
-        listState.animateScrollToItem(targetIndex)
+    /*
+     * One FRESH LazyListState per selected day.
+     *
+     * A brand-new state starts with index 0 and no known key, so it measures
+     * at the top on its very first frame: no re-anchoring, no flash, and no
+     * need for scroll corrections.
+     */
+    val dayListState = remember(startDate) { LazyListState() }
+
+    /*
+     * The list state is hoisted from CalendarScreen only to drive the FAB
+     * visibility. Mirror the visible list's position into it so that logic
+     * keeps working.
+     */
+    LaunchedEffect(dayListState, listState) {
+        snapshotFlow {
+            dayListState.firstVisibleItemIndex to dayListState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            listState.requestScrollToItem(index, offset)
+        }
     }
 
     LazyColumn(
-        state = listState,
+        state = dayListState,
         contentPadding = PaddingValues(bottom = 60.dp, top = 8.dp)
     ) {
         weeks.forEach { week ->
