@@ -1,8 +1,5 @@
 package com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -34,10 +31,6 @@ import java.time.YearMonth
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import kotlin.math.roundToInt
-
-// Duration of the window height morph when the visible month page changes row
-// count while the calendar is settled expanded (month paging).
-private const val MonthHeightAnimationMs = 180
 
 /**
  * Month ⇄ week calendar that behaves as ONE element during the transition
@@ -76,20 +69,8 @@ fun CollapsibleCalendar(
     val density = LocalDensity.current
     val rowPx = with(density) { CalendarDayCellHeight.toPx() }
 
-    // Rows of the displayed month page (4..6), updated after each scroll settles
-    val visibleMonth = rememberFirstVisibleMonthAfterScroll(state.monthState)
-    val restRows = visibleMonth.weekDays.count()
-
     val progress = state.progress.value
-    // While transitioning (or collapsed) the grid shows the SELECTED month
-    // (guaranteed by prepareFold / scrollToSelected), so the geometry derives
-    // from it deterministically instead of from layout state that could go
-    // stale mid-gesture.
-    val rows = if (progress > 0.001f) {
-        weeksInMonth(YearMonth.from(selectedDate), firstDayOfWeek)
-    } else {
-        restRows
-    }
+    val rows = weeksInMonth(YearMonth.from(selectedDate), firstDayOfWeek)
 
     // Grid row (0-based) holding the selected date — the anchor row that gets
     // pinned to the top of the window while folding.
@@ -108,17 +89,8 @@ fun CollapsibleCalendar(
     }
     SideEffect { state.geometry = geometry }
 
-    // Window height: exact tracking during a transition or drag (snap); the
-    // small month-paging morph (5⇄6 rows) tweens only while settled expanded.
-    val windowHeight: Dp by animateDpAsState(
-        targetValue = with(density) { geometry.heightAt(progress).toDp() },
-        animationSpec = if (progress > 0.001f || state.isDragging) {
-            snap()
-        } else {
-            tween(durationMillis = MonthHeightAnimationMs)
-        },
-        label = "collapsibleWindowHeight",
-    )
+    // Window height follows the fold geometry exactly
+    val windowHeight: Dp = with(density) { geometry.heightAt(progress).toDp() }
 
     // Keep the visible calendar in sync when the selection changes externally
     // (out-date taps, Today button, month picker, collapsed week paging…).

@@ -1,10 +1,7 @@
 package com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 
-import com.kizitonwose.calendar.core.atStartOfMonth
 import java.time.DayOfWeek
 import java.time.YearMonth
-import java.time.temporal.ChronoUnit
-import java.time.temporal.TemporalAdjusters
 
 /**
  * Pure pixel geometry of the fold: the window height and the vertical shift
@@ -40,13 +37,17 @@ internal class FoldGeometry(
 
 /**
  * Number of week rows the month grid renders for [month], aligned to
- * [firstDayOfWeek] — matches the library's `OutDateStyle.EndOfGrid` layout:
- * every page's rows START on [firstDayOfWeek] and END on the day before the
- * next [firstDayOfWeek] (e.g. Sunday-first grids end on Saturday).
+ * [firstDayOfWeek] — matches the library's `OutDateStyle.EndOfGrid` layout.
+ *
+ * IMPORTANT: this is the number of rows that are actually PAINTED, not the
+ * number of "natural" weeks the month spans. With `EndOfGrid` the library
+ * pads every page to a fixed 6 x 7 grid (see its `MonthData`/
+ * `getCalendarMonthData`: it appends `(6 - weeksInMonth) * 7` out-days), so a
+ * month that spans only 4 or 5 natural weeks still renders 6 rows — the last
+ * one(s) filled with days of the following month.
  */
-fun weeksInMonth(month: YearMonth, firstDayOfWeek: DayOfWeek): Int {
-    val first = month.atStartOfMonth().with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
-    val last = month.atEndOfMonth().with(TemporalAdjusters.nextOrSame(firstDayOfWeek.minus(1)))
-    val inclusiveDays = ChronoUnit.DAYS.between(first, last) + 1
-    return ((inclusiveDays + 6) / 7).toInt()
-}
+@Suppress("UNUSED_PARAMETER")
+fun weeksInMonth(month: YearMonth, firstDayOfWeek: DayOfWeek): Int = END_OF_GRID_ROWS
+
+/** Rows every month page renders with `OutDateStyle.EndOfGrid`. */
+private const val END_OF_GRID_ROWS = 6
