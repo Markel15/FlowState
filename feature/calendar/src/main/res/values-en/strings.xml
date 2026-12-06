@@ -6,4 +6,13 @@
     <string name="yesterday">Yesterday</string>
     <string name="toggle">Task marked as incomplete</string>
     <string name="undo">Undo</string>
+    <!-- Category filter (calendar) -->
+    <string name="filter_categories">Filter categories</string>
+    <string name="filter_categories_active">Filter categories, %1$d selected</string>
+    <string name="filter_categories_all">Filter categories, all shown</string>
+    <string name="filter_sheet_title">Show categories</string>
+    <string name="filter_select_all">Select all</string>
+    <string name="filter_clear_all">Clear all</string>
+    <string name="filter_apply">Apply</string>
+    <string name="filter_keep_one">Keep at least one category selected</string>
 </resources>

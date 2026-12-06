@@ -21,6 +21,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
+import com.markel.flowstate.core.data.CategoryFilter
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarMonthHeader
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWeekdaysHeader
@@ -45,6 +46,9 @@ fun CalendarContent(
     // FAB visibility from the same LazyListState that drives this list.
     listState: LazyListState,
     today: LocalDate = LocalDate.now(),
+    categoriesEnabled: Boolean = false,
+    categoryFilter: CategoryFilter = CategoryFilter.All,
+    onFilterClick: () -> Unit = {},
 ) {
     val currentMonth = remember { YearMonth.from(today) }
     val startMonth = remember { currentMonth.minusMonths(100) }
@@ -183,7 +187,10 @@ fun CalendarContent(
                 // Picking an already-selected month must still scroll back to
                 // it (e.g. after swiping the grid somewhere else).
                 calendarState.scrollToSelected(date)
-            }
+            },
+            categoriesEnabled = categoriesEnabled,
+            categoryFilter = categoryFilter,
+            onFilterClick = onFilterClick,
         )
 
         // WEEKDAYS
