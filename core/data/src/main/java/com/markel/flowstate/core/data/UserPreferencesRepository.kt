@@ -200,6 +200,41 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    // ── Calendar category filter ─────────────────────────────────────────
+
+    /**
+     * Which categories the calendar shows. Stored as a mode plus the ids of
+     * the explicit selection
+     *
+     * Defaults to [CategoryFilter.All]: installations that predate this
+     * preference keep showing everything. The filter always shows at least
+     * one category; a stored `selected` with no usable ids heals into
+     * [CategoryFilter.All] on read — see [CategoryFilterCodec.decode].
+     */
+    private val CALENDAR_FILTER_MODE_KEY = stringPreferencesKey("calendar_category_filter_mode")
+    private val CALENDAR_FILTER_IDS_KEY = stringSetPreferencesKey("calendar_category_filter_ids")
+
+    val calendarCategoryFilter: Flow<CategoryFilter> = context.dataStore.data.map { preferences ->
+        CategoryFilterCodec.decode(
+            mode = preferences[CALENDAR_FILTER_MODE_KEY],
+            ids = preferences[CALENDAR_FILTER_IDS_KEY],
+        )
+    }
+
+    suspend fun saveCalendarCategoryFilter(filter: CategoryFilter) {
+        val persisted = CategoryFilterCodec.encode(filter)
+        context.dataStore.edit { preferences ->
+            preferences[CALENDAR_FILTER_MODE_KEY] = persisted.mode
+            if (persisted.ids == null) {
+                // All: drop the stored set so stale ids from a previous
+                // explicit selection can't resurface later.
+                preferences.remove(CALENDAR_FILTER_IDS_KEY)
+            } else {
+                preferences[CALENDAR_FILTER_IDS_KEY] = persisted.ids
+            }
+        }
+    }
+
     // ── Flow screen card height ───────────────────────────────────
 
     private val FLOW_CARD_HEIGHT_KEY = stringPreferencesKey("flow_card_height")
