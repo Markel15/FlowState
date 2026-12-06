@@ -46,10 +46,15 @@ class CalendarViewModelTest {
         categories: List<Category> = emptyList(),
         categoriesEnabled: Boolean = false,
         filter: CategoryFilter = CategoryFilter.All,
-    ) {
+        storedFilter: MutableStateFlow<CategoryFilter> = MutableStateFlow(filter),
+    ): MutableStateFlow<CategoryFilter> {
         coEvery { categoryRepository.getCategories() } returns flowOf(categories)
-        coEvery { userPreferencesRepository.calendarCategoryFilter } returns flowOf(filter)
+        coEvery { userPreferencesRepository.calendarCategoryFilter } returns storedFilter
         coEvery { userPreferencesRepository.categoriesEnabled } returns flowOf(categoriesEnabled)
+        // Persisting the filter feeds back into the flow, as DataStore does.
+        coEvery { userPreferencesRepository.saveCalendarCategoryFilter(any()) } answers {
+            storedFilter.value = firstArg()
+        }
         viewModel = CalendarViewModel(
             repository,
             categoryRepository,
@@ -57,6 +62,7 @@ class CalendarViewModelTest {
             toggleTaskUseCase,
             reminderScheduler,
         )
+        return storedFilter
     }
 
     // DatePicker stores dueDate as midnight UTC of the selected calendar day
@@ -472,5 +478,90 @@ class CalendarViewModelTest {
                 afterFilter.categoryFilter,
             )
         }
+    }
+
+    // ── Orphaned ids (category deleted after being filtered) ────────────
+
+    @Test
+    fun deletingTheOnlySelectedCategory_healsTheFilterAndPersistsIt() = runTest {
+        // The user filtered "Work" (id 2) and then deleted it in Settings:
+        // the stored filter still carries the dead id.
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        val stored = createViewModel(
+            categories = listOf(general), // category 2 no longer exists
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(2)),
+        )
+
+        viewModel.uiState.test {
+            // Everything is visible again (the filter can't match anything)…
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(1, 2), state.tasksByDate[day]?.map { it.id })
+            // …and the state reports the EFFECTIVE filter, not the phantom one,
+            // so the header badge stops counting a category that is gone.
+            Assert.assertEquals(CategoryFilter.All, state.categoryFilter)
+        }
+
+        // The stored value is corrected: a future category reusing id 2 can't
+        // silently appear filtered (SQLite reuses freed rowids).
+        Assert.assertEquals(CategoryFilter.All, stored.value)
+    }
+
+    @Test
+    fun deletingOneOfSeveralSelectedCategories_dropsOnlyTheDeadId() = runTest {
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        val stored = createViewModel(
+            categories = listOf(general),
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(Category.GENERAL_ID, 2)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(1), state.tasksByDate[day]?.map { it.id })
+            Assert.assertEquals(
+                CategoryFilter.Selected(setOf(Category.GENERAL_ID)),
+                state.categoryFilter,
+            )
+        }
+
+        Assert.assertEquals(CategoryFilter.Selected(setOf(Category.GENERAL_ID)), stored.value)
+    }
+
+    @Test
+    fun aValidFilter_isNotRewritten() = runTest {
+        // The sanitizer must be a no-op for healthy data; otherwise every read
+        // would write to DataStore.
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        val work = Category(id = 2, name = "Work", position = 1)
+        coEvery { repository.getTasks() } returns flowOf(emptyList())
+        createViewModel(
+            categories = listOf(general, work),
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(Category.GENERAL_ID, 2)),
+        )
+
+        viewModel.uiState.test {
+            // Success means the init sanitizer already saw the
+            // (filter, categories) pair, so any (wrong) write would have
+            // happened by now.
+            awaitSuccess()
+        }
+
+        coVerify(exactly = 0) { userPreferencesRepository.saveCalendarCategoryFilter(any()) }
     }
 }

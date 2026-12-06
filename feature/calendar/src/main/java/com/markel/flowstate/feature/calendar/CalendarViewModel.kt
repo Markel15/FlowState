@@ -13,6 +13,7 @@ import com.markel.flowstate.core.domain.TaskRepository
 import com.markel.flowstate.core.domain.usecase.tasks.ToggleTaskUseCase
 import com.markel.flowstate.core.notifications.ReminderScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -54,18 +55,47 @@ class CalendarViewModel @Inject constructor(
 
     private val _dateState = MutableStateFlow(DateState())
 
+    /*
+     * Categories shared by the UI state and the filter sanitizer, so the two
+     * consumers don't run independent repository subscriptions.
+     */
+    private val categories: StateFlow<List<Category>> = categoryRepository.getCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** The persisted filter with ids that no longer exist already stripped. */
+    private val effectiveFilter: Flow<CategoryFilter> = combine(
+        userPreferencesRepository.calendarCategoryFilter,
+        categories,
+    ) { filter, categories ->
+        sanitizeFilter(filter, categories)
+    }
+
+    init {
+        // Persist the sanitized filter whenever it differs from what's stored.
+        viewModelScope.launch {
+            combine(
+                userPreferencesRepository.calendarCategoryFilter,
+                categories,
+            ) { stored, categories -> stored to sanitizeFilter(stored, categories) }
+                .collect { (stored, sanitized) ->
+                    if (sanitized != stored) {
+                        userPreferencesRepository.saveCalendarCategoryFilter(sanitized)
+                    }
+                }
+        }
+    }
+
     // Combine flows
     val uiState: StateFlow<CalendarUiState> = combine(
         repository.getTasks(),
-        categoryRepository.getCategories(),
-        userPreferencesRepository.calendarCategoryFilter,
+        categories,
+        effectiveFilter,
         userPreferencesRepository.categoriesEnabled,
         _dateState,
     ) { tasks, categories, filter, categoriesEnabled, dateState ->
         CalendarUiState.Success(
             tasksByDate = groupTasksByDate(
                 tasks = tasks,
-                categories = categories,
                 filter = filter,
                 categoriesEnabled = categoriesEnabled,
             ),
@@ -120,6 +150,30 @@ class CalendarViewModel @Inject constructor(
     }
 
     /**
+     * Returns [filter] without ids that don't exist in [categories], or
+     * [CategoryFilter.All] when nothing valid is left.
+     */
+    private fun sanitizeFilter(
+        filter: CategoryFilter,
+        categories: List<Category>,
+    ): CategoryFilter {
+        if (filter !is CategoryFilter.Selected) return filter
+
+        // An empty list means "not loaded yet", not "every category is gone":
+        // keep the filter and let the next emission decide.
+        if (categories.isEmpty()) return filter
+
+        val existingIds = categories.mapTo(HashSet()) { it.id }
+        val validIds = filter.ids intersect existingIds
+
+        return when {
+            validIds.isEmpty() -> CategoryFilter.All
+            validIds.size == filter.ids.size -> filter
+            else -> CategoryFilter.Selected(validIds)
+        }
+    }
+
+    /**
      * Applies the category filter to the tasks before they are grouped by
      * date, so the day dots and the agenda below consume the same list.
      *
@@ -128,33 +182,26 @@ class CalendarViewModel @Inject constructor(
      */
     private fun filterTasks(
         tasks: List<Task>,
-        categories: List<Category>,
         filter: CategoryFilter,
         categoriesEnabled: Boolean,
     ): List<Task> {
         if (!categoriesEnabled || filter is CategoryFilter.All) return tasks
 
+        // The filter arrives already sanitized (see [sanitizeFilter]), so
+        // every id it carries belongs to an existing category.
         val selected = (filter as CategoryFilter.Selected).ids
-        val existingIds = categories.mapTo(HashSet()) { it.id }
-        val effective = selected intersect existingIds
-
-        // Every selected id points to a deleted category (e.g. the user
-        // deleted it in Settings while it was the only one selected). Just
-        // show every task to avoid showing an empty calendar.
-        if (effective.isEmpty()) return tasks
 
         return tasks.filter { task ->
-            (task.categoryId ?: Category.GENERAL_ID) in effective
+            (task.categoryId ?: Category.GENERAL_ID) in selected
         }
     }
 
     private fun groupTasksByDate(
         tasks: List<Task>,
-        categories: List<Category>,
         filter: CategoryFilter,
         categoriesEnabled: Boolean,
     ): Map<LocalDate, List<Task>> {
-        return filterTasks(tasks, categories, filter, categoriesEnabled)
+        return filterTasks(tasks, filter, categoriesEnabled)
             .mapNotNull { task ->
                 val dateKey = when {
                     task.dueDate != null -> {
