@@ -4,6 +4,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.markel.flowstate.core.data.CategoryFilter
+import com.markel.flowstate.core.data.UserPreferencesRepository
+import com.markel.flowstate.core.domain.Category
+import com.markel.flowstate.core.domain.CategoryRepository
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.core.domain.TaskRepository
 import com.markel.flowstate.core.domain.usecase.tasks.ToggleTaskUseCase
@@ -13,7 +17,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -28,13 +31,18 @@ sealed interface CalendarUiState {
     data class Success(
         val tasksByDate: Map<LocalDate, List<Task>>,
         val selectedDate: LocalDate = LocalDate.now(),
-        val today: LocalDate = LocalDate.now()
+        val today: LocalDate = LocalDate.now(),
+        val categories: List<Category> = emptyList(),
+        val categoriesEnabled: Boolean = false,
+        val categoryFilter: CategoryFilter = CategoryFilter.All,
     ) : CalendarUiState
 }
 
 @HiltViewModel
 class CalendarViewModel @Inject constructor(
     private val repository: TaskRepository,
+    private val categoryRepository: CategoryRepository,
+    private val userPreferencesRepository: UserPreferencesRepository,
     private val toggleTaskUseCase: ToggleTaskUseCase,
     private val reminderScheduler: ReminderScheduler
 ) : ViewModel(), DefaultLifecycleObserver {
@@ -49,12 +57,23 @@ class CalendarViewModel @Inject constructor(
     // Combine flows
     val uiState: StateFlow<CalendarUiState> = combine(
         repository.getTasks(),
-        _dateState
-    ) { tasks, dateState ->
+        categoryRepository.getCategories(),
+        userPreferencesRepository.calendarCategoryFilter,
+        userPreferencesRepository.categoriesEnabled,
+        _dateState,
+    ) { tasks, categories, filter, categoriesEnabled, dateState ->
         CalendarUiState.Success(
-            tasksByDate = groupTasksByDate(tasks),
+            tasksByDate = groupTasksByDate(
+                tasks = tasks,
+                categories = categories,
+                filter = filter,
+                categoriesEnabled = categoriesEnabled,
+            ),
             selectedDate = dateState.selectedDate,
-            today = dateState.today
+            today = dateState.today,
+            categories = categories,
+            categoriesEnabled = categoriesEnabled,
+            categoryFilter = filter,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -90,8 +109,52 @@ class CalendarViewModel @Inject constructor(
         // the combine() will automatically emit a new state every time a new date is selected
     }
 
-    private fun groupTasksByDate(tasks: List<Task>): Map<LocalDate, List<Task>> {
-        return tasks
+    /**
+     * Persists the calendar category filter. The preference flow feeds back
+     * into [uiState], so the calendar dots and the agenda update together.
+     */
+    fun applyCategoryFilter(filter: CategoryFilter) {
+        viewModelScope.launch {
+            userPreferencesRepository.saveCalendarCategoryFilter(filter)
+        }
+    }
+
+    /**
+     * Applies the category filter to the tasks before they are grouped by
+     * date, so the day dots and the agenda below consume the same list.
+     *
+     * When categories are disabled the filter is bypassed entirely: the user
+     * has no way to see or change it, so it must not hide anything.
+     */
+    private fun filterTasks(
+        tasks: List<Task>,
+        categories: List<Category>,
+        filter: CategoryFilter,
+        categoriesEnabled: Boolean,
+    ): List<Task> {
+        if (!categoriesEnabled || filter is CategoryFilter.All) return tasks
+
+        val selected = (filter as CategoryFilter.Selected).ids
+        val existingIds = categories.mapTo(HashSet()) { it.id }
+        val effective = selected intersect existingIds
+
+        // Every selected id points to a deleted category (e.g. the user
+        // deleted it in Settings while it was the only one selected). Just
+        // show every task to avoid showing an empty calendar.
+        if (effective.isEmpty()) return tasks
+
+        return tasks.filter { task ->
+            (task.categoryId ?: Category.GENERAL_ID) in effective
+        }
+    }
+
+    private fun groupTasksByDate(
+        tasks: List<Task>,
+        categories: List<Category>,
+        filter: CategoryFilter,
+        categoriesEnabled: Boolean,
+    ): Map<LocalDate, List<Task>> {
+        return filterTasks(tasks, categories, filter, categoriesEnabled)
             .mapNotNull { task ->
                 val dateKey = when {
                     task.dueDate != null -> {

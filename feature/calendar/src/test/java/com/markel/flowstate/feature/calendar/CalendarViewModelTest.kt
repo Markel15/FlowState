@@ -1,6 +1,11 @@
 package com.markel.flowstate.feature.calendar
 
 import app.cash.turbine.test
+import com.markel.flowstate.core.data.CategoryFilter
+import com.markel.flowstate.core.data.UserPreferencesRepository
+import com.markel.flowstate.core.domain.Category
+import com.markel.flowstate.core.domain.CategoryRepository
+import com.markel.flowstate.core.domain.Priority
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.core.domain.TaskRepository
 import com.markel.flowstate.core.domain.usecase.tasks.ToggleTaskUseCase
@@ -9,6 +14,7 @@ import com.markel.flowstate.core.testing.util.MainDispatcherRule
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert
@@ -25,9 +31,33 @@ class CalendarViewModelTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private val repository: TaskRepository = mockk(relaxed = true)
+    private val categoryRepository: CategoryRepository = mockk(relaxed = true)
+    private val userPreferencesRepository: UserPreferencesRepository = mockk(relaxed = true)
     private val toggleTaskUseCase: ToggleTaskUseCase = mockk(relaxed = true)
     private val reminderScheduler: ReminderScheduler = mockk(relaxed = true)
     private lateinit var viewModel: CalendarViewModel
+
+    /**
+     * Every test gets a coherent default filter setup: categories disabled
+     * (the app default) and filter All, so tests that don't care about the
+     * feature behave exactly like before it existed.
+     */
+    private fun createViewModel(
+        categories: List<Category> = emptyList(),
+        categoriesEnabled: Boolean = false,
+        filter: CategoryFilter = CategoryFilter.All,
+    ) {
+        coEvery { categoryRepository.getCategories() } returns flowOf(categories)
+        coEvery { userPreferencesRepository.calendarCategoryFilter } returns flowOf(filter)
+        coEvery { userPreferencesRepository.categoriesEnabled } returns flowOf(categoriesEnabled)
+        viewModel = CalendarViewModel(
+            repository,
+            categoryRepository,
+            userPreferencesRepository,
+            toggleTaskUseCase,
+            reminderScheduler,
+        )
+    }
 
     // DatePicker stores dueDate as midnight UTC of the selected calendar day
     private fun LocalDate.toDueDateMillis(): Long {
@@ -83,7 +113,7 @@ class CalendarViewModelTest {
         )
 
         // WHEN
-        viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+        createViewModel()
 
         // THEN
         viewModel.uiState.test {
@@ -114,7 +144,7 @@ class CalendarViewModelTest {
     @Test
     fun onDateSelected_updatesSelectedDateInUiState() = runTest {
         coEvery { repository.getTasks() } returns flowOf(emptyList())
-        viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+        createViewModel()
 
         val randomDate = LocalDate.of(2025, 12, 31)
 
@@ -135,7 +165,7 @@ class CalendarViewModelTest {
     @Test
     fun toggleTaskDone_callsToggleUseCaseAndCancelsAlarm() = runTest {
         coEvery { repository.getTasks() } returns flowOf(emptyList())
-        viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+        createViewModel()
 
         val task = Task(id = 1, title = "Test", isDone = false)
 
@@ -172,7 +202,7 @@ class CalendarViewModelTest {
             )
 
             coEvery { repository.getTasks() } returns flowOf(listOf(winterTask, summerTask))
-            viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+            createViewModel()
 
             viewModel.uiState.test {
                 val state = awaitItem()
@@ -195,7 +225,7 @@ class CalendarViewModelTest {
     @Test
     fun refreshTodayIfNeeded_whenDayChanges_updatesTodayAndAdvancesDefaultSelectedDate() = runTest {
         coEvery { repository.getTasks() } returns flowOf(emptyList())
-        viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+        createViewModel()
 
         viewModel.uiState.test {
             val initial = awaitItem().let {
@@ -218,7 +248,7 @@ class CalendarViewModelTest {
     @Test
     fun refreshTodayIfNeeded_whenUserSelectedCustomDate_preservesSelectedDate() = runTest {
         coEvery { repository.getTasks() } returns flowOf(emptyList())
-        viewModel = CalendarViewModel(repository, toggleTaskUseCase, reminderScheduler)
+        createViewModel()
 
         viewModel.uiState.test {
             val initial = awaitItem().let {
@@ -235,6 +265,212 @@ class CalendarViewModelTest {
             val afterMidnight = awaitItem() as CalendarUiState.Success
             Assert.assertEquals(tomorrow, afterMidnight.today)
             Assert.assertEquals(customDate, afterMidnight.selectedDate)
+        }
+    }
+
+    // ── Category filter ─────────────────────────────────────────────────
+
+    private fun taskInCategory(id: Int, categoryId: Int?, date: LocalDate): Task = Task(
+        id = id,
+        title = "Task $id",
+        isDone = false,
+        priority = Priority.NOTHING,
+        dueDate = date.toDueDateMillis(),
+        categoryId = categoryId,
+    )
+
+    private suspend fun app.cash.turbine.ReceiveTurbine<CalendarUiState>.awaitSuccess(): CalendarUiState.Success {
+        val first = awaitItem()
+        return if (first is CalendarUiState.Loading) awaitItem() as CalendarUiState.Success
+        else first as CalendarUiState.Success
+    }
+
+    @Test
+    fun filterAll_withCategoriesEnabled_showsEveryTask() = runTest {
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        val work = Category(id = 2, name = "Work", position = 1)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        createViewModel(
+            categories = listOf(general, work),
+            categoriesEnabled = true,
+            filter = CategoryFilter.All,
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(
+                listOf(1, 2),
+                state.tasksByDate[day]?.map { it.id },
+            )
+        }
+    }
+
+    @Test
+    fun filterSelected_showsOnlyTheSelectedCategory() = runTest {
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        val work = Category(id = 2, name = "Work", position = 1)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        createViewModel(
+            categories = listOf(general, work),
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(2)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(2), state.tasksByDate[day]?.map { it.id })
+        }
+    }
+
+    @Test
+    fun filterSelected_withNullCategoryId_treatsTaskAsGeneral() = runTest {
+        // Legacy rows only: the app normalizes null to GENERAL_ID on write.
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(taskInCategory(1, null, day))
+        )
+        createViewModel(
+            categories = listOf(general),
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(Category.GENERAL_ID)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(1), state.tasksByDate[day]?.map { it.id })
+        }
+    }
+
+    @Test
+    fun categoriesDisabled_ignoresPersistedFilter() = runTest {
+        // The user can't see or edit the filter when categories are off, so
+        // it must never hide tasks.
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        createViewModel(
+            categories = listOf(general),
+            categoriesEnabled = false,
+            filter = CategoryFilter.Selected(setOf(2)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(1, 2), state.tasksByDate[day]?.map { it.id })
+        }
+    }
+
+    @Test
+    fun filterSelected_whenEverySelectedCategoryWasDeleted_degradesToAll() = runTest {
+        // Deleting the last selected category in Settings must not leave the
+        // calendar silently empty forever.
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        createViewModel(
+            categories = listOf(general), // category 2 no longer exists
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(2)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            Assert.assertEquals(listOf(1, 2), state.tasksByDate[day]?.map { it.id })
+        }
+    }
+
+    @Test
+    fun filterSelected_withSomeDeletedCategories_keepsTheSurvivingOnes() = runTest {
+        val day = LocalDate.of(2026, 1, 15)
+        val general = Category(id = Category.GENERAL_ID, name = "General", position = 0)
+        coEvery { repository.getTasks() } returns flowOf(
+            listOf(
+                taskInCategory(1, Category.GENERAL_ID, day),
+                taskInCategory(2, 2, day),
+            )
+        )
+        createViewModel(
+            categories = listOf(general),
+            categoriesEnabled = true,
+            filter = CategoryFilter.Selected(setOf(Category.GENERAL_ID, 2)),
+        )
+
+        viewModel.uiState.test {
+            val state = awaitSuccess()
+            // Only General survives; task 2 (deleted category) is hidden.
+            Assert.assertEquals(listOf(1), state.tasksByDate[day]?.map { it.id })
+        }
+    }
+
+    @Test
+    fun applyCategoryFilter_persistsTheFilter() = runTest {
+        coEvery { repository.getTasks() } returns flowOf(emptyList())
+        createViewModel(categories = emptyList(), categoriesEnabled = true)
+
+        viewModel.applyCategoryFilter(CategoryFilter.Selected(setOf(3)))
+
+        coVerify { userPreferencesRepository.saveCalendarCategoryFilter(CategoryFilter.Selected(setOf(3))) }
+    }
+
+    @Test
+    fun applyCategoryFilter_doesNotChangeSelectedDate() = runTest {
+        val day = LocalDate.of(2026, 1, 15)
+        coEvery { repository.getTasks() } returns flowOf(emptyList())
+
+        // Mock the preference as a StateFlow that the save updates, so
+        // applying the filter deterministically emits a new uiState.
+        val persisted = MutableStateFlow<CategoryFilter>(CategoryFilter.All)
+        coEvery { userPreferencesRepository.calendarCategoryFilter } returns persisted
+        coEvery { userPreferencesRepository.categoriesEnabled } returns flowOf(true)
+        coEvery { userPreferencesRepository.saveCalendarCategoryFilter(any()) } answers {
+            persisted.value = firstArg()
+        }
+        coEvery { categoryRepository.getCategories() } returns flowOf(
+            listOf(Category(id = Category.GENERAL_ID, name = "General", position = 0))
+        )
+        viewModel = CalendarViewModel(
+            repository,
+            categoryRepository,
+            userPreferencesRepository,
+            toggleTaskUseCase,
+            reminderScheduler,
+        )
+
+        viewModel.uiState.test {
+            awaitSuccess()
+            viewModel.onDateSelected(day)
+            Assert.assertEquals(day, awaitSuccess().selectedDate)
+
+            viewModel.applyCategoryFilter(CategoryFilter.Selected(setOf(Category.GENERAL_ID)))
+            val afterFilter = awaitSuccess()
+            Assert.assertEquals(day, afterFilter.selectedDate)
+            Assert.assertEquals(
+                CategoryFilter.Selected(setOf(Category.GENERAL_ID)),
+                afterFilter.categoryFilter,
+            )
         }
     }
 }
