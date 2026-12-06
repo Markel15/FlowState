@@ -31,6 +31,7 @@ import java.time.ZoneId
 @Composable
 fun CalendarScreen(
     viewModel: CalendarViewModel,
+    onTaskClick: (Int) -> Unit = {},
     taskViewModel: TaskViewModel = hiltViewModel()
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -114,6 +115,7 @@ fun CalendarScreen(
                             categoryFilter = state.categoryFilter,
                             onFilterClick = { showFilterSheet = true },
                             onDateSelected = viewModel::onDateSelected,
+                            onTaskClick = onTaskClick,
                             onTaskToggle = { task ->
                                 val isTaskDisappearing = task.dueDate == null && task.isDone
 

@@ -42,6 +42,7 @@ fun CalendarContent(
     selectedDate: LocalDate,
     onDateSelected: (LocalDate) -> Unit,
     onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit,
     // Hoisted from CalendarScreen so that the screen can derive
     // FAB visibility from the same LazyListState that drives this list.
     listState: LazyListState,
@@ -214,7 +215,8 @@ fun CalendarContent(
             tasksByDate = tasksByDate,
             listState = listState,
             today = today,
-            onTaskToggle = onTaskToggle
+            onTaskToggle = onTaskToggle,
+            onTaskClick = onTaskClick
         )
     }
 }

@@ -60,6 +60,7 @@ fun DailyTasksSection(
     tasksByDate: Map<LocalDate, List<Task>>,
     listState: LazyListState,
     onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit,
     today: LocalDate = LocalDate.now()
 ) {
     val weeks = remember(startDate, tasksByDate) {
@@ -94,7 +95,12 @@ fun DailyTasksSection(
     ) {
         weeks.forEach { week ->
             item(key = "week_${week.weekKey}") {
-                WeekSection(week = week, today = today, onTaskToggle = onTaskToggle)
+                WeekSection(
+                    week = week,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
             }
         }
     }
@@ -106,7 +112,8 @@ fun DailyTasksSection(
 private fun WeekSection(
     week: WeekBlock,
     today: LocalDate,
-    onTaskToggle: (Task) -> Unit
+    onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -128,7 +135,12 @@ private fun WeekSection(
             }
 
             if (day.tasks.isNotEmpty()) {
-                DayRow(day = day, today = today, onTaskToggle = onTaskToggle)
+                DayRow(
+                    day = day,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
             }
         }
         Spacer(modifier = Modifier.height(4.5.dp))
@@ -142,7 +154,8 @@ private fun WeekSection(
 private fun DayRow(
     day: DayBlock,
     today: LocalDate,
-    onTaskToggle: (Task) -> Unit
+    onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit
 ) {
     val isToday = day.date == today
 
@@ -199,7 +212,8 @@ private fun DayRow(
                 InteractiveTaskRow(
                     task = task,
                     today = today,
-                    onToggle = { onTaskToggle(task) }
+                    onToggle = { onTaskToggle(task) },
+                    onClick = { onTaskClick(task.id) }
                 )
             }
         }
