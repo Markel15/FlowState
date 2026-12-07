@@ -22,6 +22,7 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,13 +69,23 @@ fun DailyTasksSection(
     }
 
     /*
-     * One FRESH LazyListState per selected day.
+     * One LazyListState per selected day.
      *
      * A brand-new state starts with index 0 and no known key, so it measures
      * at the top on its very first frame: no re-anchoring, no flash, and no
      * need for scroll corrections.
+     *
+     * rememberSaveable keeps both properties while making the position survive
+     * leaving the screen (e.g. opening the task editor and coming back):
+     * - startDate is an input, so selecting another day still builds a fresh
+     *   state at index 0, exactly as before to avoid clunky scrolls.
+     * - the stored value is LazyListState.Saver, i.e. two Ints. When the state
+     *   is restored it is created AT the saved position, so the list measures
+     *   once instead of laying out at the top and jumping afterward.
      */
-    val dayListState = remember(startDate) { LazyListState() }
+    val dayListState: LazyListState = rememberSaveable(startDate, saver = LazyListState.Saver) {
+        LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
 
     /*
      * The list state is hoisted from CalendarScreen only to drive the FAB
