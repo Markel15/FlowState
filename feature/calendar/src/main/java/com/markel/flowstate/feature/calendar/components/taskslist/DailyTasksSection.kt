@@ -22,6 +22,8 @@ import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -59,25 +61,57 @@ fun DailyTasksSection(
     tasksByDate: Map<LocalDate, List<Task>>,
     listState: LazyListState,
     onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit,
     today: LocalDate = LocalDate.now()
 ) {
     val weeks = remember(startDate, tasksByDate) {
         buildWeekBlocks(startDate, tasksByDate)
     }
 
-    LaunchedEffect(startDate) {
-        val targetKey = weekKeyFor(startDate)
-        val targetIndex = weeks.indexOfFirst { it.weekKey == targetKey }.takeIf { it >= 0 } ?: 0
-        listState.animateScrollToItem(targetIndex)
+    /*
+     * One LazyListState per selected day.
+     *
+     * A brand-new state starts with index 0 and no known key, so it measures
+     * at the top on its very first frame: no re-anchoring, no flash, and no
+     * need for scroll corrections.
+     *
+     * rememberSaveable keeps both properties while making the position survive
+     * leaving the screen (e.g. opening the task editor and coming back):
+     * - startDate is an input, so selecting another day still builds a fresh
+     *   state at index 0, exactly as before to avoid clunky scrolls.
+     * - the stored value is LazyListState.Saver, i.e. two Ints. When the state
+     *   is restored it is created AT the saved position, so the list measures
+     *   once instead of laying out at the top and jumping afterward.
+     */
+    val dayListState: LazyListState = rememberSaveable(startDate, saver = LazyListState.Saver) {
+        LazyListState(firstVisibleItemIndex = 0, firstVisibleItemScrollOffset = 0)
+    }
+
+    /*
+     * The list state is hoisted from CalendarScreen only to drive the FAB
+     * visibility. Mirror the visible list's position into it so that logic
+     * keeps working.
+     */
+    LaunchedEffect(dayListState, listState) {
+        snapshotFlow {
+            dayListState.firstVisibleItemIndex to dayListState.firstVisibleItemScrollOffset
+        }.collect { (index, offset) ->
+            listState.requestScrollToItem(index, offset)
+        }
     }
 
     LazyColumn(
-        state = listState,
+        state = dayListState,
         contentPadding = PaddingValues(bottom = 60.dp, top = 8.dp)
     ) {
         weeks.forEach { week ->
             item(key = "week_${week.weekKey}") {
-                WeekSection(week = week, today = today, onTaskToggle = onTaskToggle)
+                WeekSection(
+                    week = week,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
             }
         }
     }
@@ -89,7 +123,8 @@ fun DailyTasksSection(
 private fun WeekSection(
     week: WeekBlock,
     today: LocalDate,
-    onTaskToggle: (Task) -> Unit
+    onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
@@ -111,7 +146,12 @@ private fun WeekSection(
             }
 
             if (day.tasks.isNotEmpty()) {
-                DayRow(day = day, today = today, onTaskToggle = onTaskToggle)
+                DayRow(
+                    day = day,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
             }
         }
         Spacer(modifier = Modifier.height(4.5.dp))
@@ -125,7 +165,8 @@ private fun WeekSection(
 private fun DayRow(
     day: DayBlock,
     today: LocalDate,
-    onTaskToggle: (Task) -> Unit
+    onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit
 ) {
     val isToday = day.date == today
 
@@ -182,7 +223,8 @@ private fun DayRow(
                 InteractiveTaskRow(
                     task = task,
                     today = today,
-                    onToggle = { onTaskToggle(task) }
+                    onToggle = { onTaskToggle(task) },
+                    onClick = { onTaskClick(task.id) }
                 )
             }
         }

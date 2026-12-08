@@ -58,10 +58,13 @@ private val ACCENT_WIDTH = 3.dp
 fun InteractiveTaskRow(
     task: Task,
     onToggle: () -> Unit,
+    onClick: () -> Unit,
     today: LocalDate = LocalDate.now()
 ) {
     val priorityColor: Color? = if (task.priority == Priority.NOTHING) null
     else task.priority.asColor()
+
+    val cardClickModifier = Modifier.clickable(onClick = onClick)
 
     val cardModifier = if (priorityColor != null)
     {
@@ -77,12 +80,14 @@ fun InteractiveTaskRow(
                     size = androidx.compose.ui.geometry.Size(ACCENT_WIDTH.toPx(), size.height)
                 )
             }
+            .then(cardClickModifier)
     } else {
         Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
             .clip(CARD_SHAPE)
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(cardClickModifier)
     }
     Box(modifier = cardModifier)
      {

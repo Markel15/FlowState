@@ -6,4 +6,13 @@
     <string name="yesterday">Ayer</string>
     <string name="toggle">Tarea marcada como no completada</string>
     <string name="undo">Deshacer</string>
+    <!-- Category filter (calendar) -->
+    <string name="filter_categories">Filtrar categorías</string>
+    <string name="filter_categories_active">Filtrar categorías, %1$d seleccionadas</string>
+    <string name="filter_categories_all">Filtrar categorías, todas visibles</string>
+    <string name="filter_sheet_title">Mostrar categorías</string>
+    <string name="filter_select_all">Seleccionar todas</string>
+    <string name="filter_clear_all">Quitar todas</string>
+    <string name="filter_apply">Aplicar</string>
+    <string name="filter_keep_one">Debe quedar al menos una categoría seleccionada</string>
 </resources>

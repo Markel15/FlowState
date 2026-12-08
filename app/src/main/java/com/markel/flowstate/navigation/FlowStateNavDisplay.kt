@@ -129,7 +129,12 @@ fun FlowStateNavDisplay(
 
         entry<TabKey.Calendar>(metadata = fadeTransition()) {
             val calendarViewModel: CalendarViewModel = hiltViewModel()
-            CalendarScreen(viewModel = calendarViewModel)
+            CalendarScreen(
+                viewModel = calendarViewModel,
+                onTaskClick = { taskId ->
+                    navigator.navigate(FullScreenKey.TaskEditor(taskId))
+                },
+            )
         }
 
 

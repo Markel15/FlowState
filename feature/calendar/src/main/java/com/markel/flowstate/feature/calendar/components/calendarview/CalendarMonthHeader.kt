@@ -27,6 +27,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.kizitonwose.calendar.compose.CalendarState
+import com.markel.flowstate.core.data.CategoryFilter
 import com.kizitonwose.calendar.compose.weekcalendar.WeekCalendarState
 import com.markel.flowstate.feature.calendar.R
 import java.time.YearMonth
@@ -48,7 +49,10 @@ fun CalendarMonthHeader(
     selectedDate: java.time.LocalDate,
     onTodayClick: () -> Unit,
     onDateSelected: (java.time.LocalDate) -> Unit,
-    today: java.time.LocalDate = java.time.LocalDate.now()
+    today: java.time.LocalDate = java.time.LocalDate.now(),
+    categoriesEnabled: Boolean = false,
+    categoryFilter: CategoryFilter = CategoryFilter.All,
+    onFilterClick: () -> Unit = {},
     ) {
 
     var isPickerExpanded by remember { mutableStateOf(false) }
@@ -91,7 +95,7 @@ fun CalendarMonthHeader(
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = (-0.35).sp,
                                 fontStyle = FontStyle.Italic,
-                                fontSize = 34.sp,
+                                fontSize = 33.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         ) {
@@ -115,18 +119,28 @@ fun CalendarMonthHeader(
                 )
             }
 
-            // Today button to center the selected day in the calendar to today
-            IconButton(
-                onClick = {
-                    scrollTriggerMonth = YearMonth.from(today)
-                    scrollTriggerStamp = System.currentTimeMillis()
-                    onTodayClick()
+            // Right-aligned group: [filter][today]. The outer Row uses
+            // SpaceBetween, so this group sits flush with the banner's end.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (categoriesEnabled) {
+                    CategoryFilterButton(
+                        filter = categoryFilter,
+                        onClick = onFilterClick,
+                    )
                 }
-            ) {
-                TodayIcon(
-                    outlineColor = MaterialTheme.colorScheme.onSurface,
-                    dotColor = MaterialTheme.colorScheme.primary
-                )
+                // Today button to center the selected day in the calendar to today
+                IconButton(
+                    onClick = {
+                        scrollTriggerMonth = YearMonth.from(today)
+                        scrollTriggerStamp = System.currentTimeMillis()
+                        onTodayClick()
+                    }
+                ) {
+                    TodayIcon(
+                        outlineColor = MaterialTheme.colorScheme.onSurface,
+                        dotColor = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
         }
         AnimatedVisibility(visible = isPickerExpanded) {

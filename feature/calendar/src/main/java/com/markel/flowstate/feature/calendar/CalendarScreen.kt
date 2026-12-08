@@ -20,6 +20,7 @@ import com.markel.flowstate.core.designsystem.components.AnimatedUndoFab
 import com.markel.flowstate.core.designsystem.ui.rememberFabVisibilityState
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.CalendarContent
+import com.markel.flowstate.feature.calendar.components.CategoryFilterSheet
 import com.markel.flowstate.feature.flow.tasks.TaskViewModel
 import com.markel.flowstate.feature.flow.tasks.components.TaskCreationSheetContent
 import com.markel.flowstate.feature.flow.tasks.util.HandleSystemBars
@@ -30,6 +31,7 @@ import java.time.ZoneId
 @Composable
 fun CalendarScreen(
     viewModel: CalendarViewModel,
+    onTaskClick: (Int) -> Unit = {},
     taskViewModel: TaskViewModel = hiltViewModel()
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -44,6 +46,7 @@ fun CalendarScreen(
     var showUndoButton by remember { mutableStateOf(false) }
     var pendingUndoTask by remember { mutableStateOf<Task?>(null) }
     var showCreationSheet by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
 
     // ── Scroll-aware FAB visibility ────────────────────────
     // The Calendar list has no empty case.
@@ -108,7 +111,11 @@ fun CalendarScreen(
                             tasksByDate = state.tasksByDate,
                             selectedDate = state.selectedDate,
                             today = state.today,
+                            categoriesEnabled = state.categoriesEnabled,
+                            categoryFilter = state.categoryFilter,
+                            onFilterClick = { showFilterSheet = true },
                             onDateSelected = viewModel::onDateSelected,
+                            onTaskClick = onTaskClick,
                             onTaskToggle = { task ->
                                 val isTaskDisappearing = task.dueDate == null && task.isDone
 
@@ -153,6 +160,21 @@ fun CalendarScreen(
                             taskViewModel.submitDraft()
                             showCreationSheet = false
                         }
+                    )
+                }
+            }
+
+            if (showFilterSheet) {
+                val success = uiState as? CalendarUiState.Success
+                if (success != null) {
+                    CategoryFilterSheet(
+                        categories = success.categories,
+                        currentFilter = success.categoryFilter,
+                        onApply = { filter ->
+                            viewModel.applyCategoryFilter(filter)
+                            showFilterSheet = false
+                        },
+                        onDismiss = { showFilterSheet = false },
                     )
                 }
             }
