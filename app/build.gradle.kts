@@ -15,8 +15,8 @@ android {
         applicationId = "com.markel.flowstate"
         minSdk = 31 // Android 12
         targetSdk = 36
-        versionCode = 3_005_004
-        versionName = "3.5.4"
+        versionCode = 3_006_000
+        versionName = "3.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
