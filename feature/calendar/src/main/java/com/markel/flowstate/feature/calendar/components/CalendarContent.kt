@@ -84,6 +84,12 @@ fun CalendarContent(
      */
     val nestedScrollConnection = remember(calendarState, selectedDate) {
         object : NestedScrollConnection {
+            // Decide once per nested-scroll gesture whether it began at the
+            // task list's top. This prevents the remainder of a drag that
+            // merely reaches the top from also unfolding the calendar.
+            private var gestureStartKnown = false
+            private var gestureStartedAtListTop = false
+
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y
                 // Fold whenever anything remains to fold
@@ -103,8 +109,15 @@ fun CalendarContent(
                 source: NestedScrollSource,
             ): Offset {
                 val delta = available.y
-                return if (delta > 0f) {
-                    // The list couldn't scroll down further (it is at its top)
+                if (!gestureStartKnown && (delta != 0f || consumed.y != 0f)) {
+                    gestureStartKnown = true
+                    // A downward drag at the top has no child-consumed
+                    // distance. In that case the calendar can be expanded.
+                    // If that is not the case Offset zero (no movement) and
+                    // wait for the next scroll from the top to expand it.
+                    gestureStartedAtListTop = delta > 0f && consumed.y == 0f
+                }
+                return if (delta > 0f && gestureStartedAtListTop) {
                     Offset(0f, calendarState.dragBy(delta))
                 } else {
                     Offset.Zero
@@ -128,13 +141,18 @@ fun CalendarContent(
                         available
                     }
                     // A flick down at the list's top unfolds with momentum.
-                    available.y > 0f && progress > 0.001f &&
-                            !listState.canScrollBackward -> {
+                    available.y > 0f && progress > 0.001f && gestureStartKnown && gestureStartedAtListTop -> {
                         calendarState.settleAsync(available.y, selectedDate)
                         available
                     }
                     else -> Velocity.Zero
                 }
+            }
+
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                gestureStartKnown = false
+                gestureStartedAtListTop = false
+                return Velocity.Zero
             }
         }
     }
