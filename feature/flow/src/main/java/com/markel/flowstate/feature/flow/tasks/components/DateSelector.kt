@@ -1,12 +1,21 @@
 package com.markel.flowstate.feature.flow.tasks.components
 
 import android.content.res.Configuration
+import android.text.format.DateFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.platform.LocalContext
+import java.time.LocalTime
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -48,9 +57,14 @@ fun DateSelector(
     modifier: Modifier = Modifier,
     showLabel: Boolean = true,
     ghostChipWhenUnset: Boolean = false,
-    filled: Boolean = false
+    filled: Boolean = false,
+    dueTimeMinutes: Int? = null,
+    onDueTimeChange: ((Int?) -> Unit)? = null
 ) {
     var showDatePicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
+    var draftTime by remember { mutableStateOf<Int?>(null) }
+    fun openDatePicker() { draftTime = dueTimeMinutes; showDatePicker = true }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val mainColor = MaterialTheme.colorScheme.primary
@@ -71,13 +85,21 @@ fun DateSelector(
             initialSelectedDateMillis = initialMillis,
             initialDisplayMode = if (isLandscape) DisplayMode.Input else DisplayMode.Picker
         )
-        DatePickerDialog(
+        if (!showTimePicker) DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
             confirmButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                FlowRow(
+                    horizontalArrangement = Arrangement.End,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (onDueTimeChange != null) {
+                        TextButton(onClick = { showTimePicker = true }, colors = textButtonColors) {
+                            val label = if (draftTime == null) stringResource(R.string.task_set_time)
+                                else stringResource(R.string.task_change_time, formatDueTime(draftTime!!))
+                            Text(label)
+                        }
+                    }
                     if (dueDate != null) {
                         TextButton(
                             onClick = {
@@ -100,7 +122,9 @@ fun DateSelector(
                     TextButton(
                         onClick = {
                             showDatePicker = false
-                            onDueDateChange(datePickerState.selectedDateMillis)
+                            val selectedDate = datePickerState.selectedDateMillis
+                            onDueDateChange(selectedDate)
+                            onDueTimeChange?.invoke(if (selectedDate == null) null else draftTime)
                         },
                         colors = textButtonColors
                     ) {
@@ -110,9 +134,32 @@ fun DateSelector(
             }
         ) {
             HandleSystemBars(isLandscape)
-            DatePicker(
-                state = datePickerState,
-                colors = datePickerColors
+            DatePicker(state = datePickerState, colors = datePickerColors)
+        }
+        if (showTimePicker) {
+            val is24Hour = DateFormat.is24HourFormat(LocalContext.current)
+            val timeState = rememberTimePickerState(
+                initialHour = (draftTime ?: 540) / 60,
+                initialMinute = (draftTime ?: 540) % 60,
+                is24Hour = is24Hour
+            )
+            AlertDialog(
+                onDismissRequest = { showTimePicker = false },
+                title = { Text(stringResource(R.string.task_time_title)) },
+                text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { TimeInput(state = timeState) } },
+                confirmButton = {
+                    TextButton(onClick = { draftTime = timeState.hour * 60 + timeState.minute; showTimePicker = false }) {
+                        Text(stringResource(R.string.ok))
+                    }
+                },
+                dismissButton = {
+                    Row {
+                        if (draftTime != null) TextButton(onClick = { draftTime = null; showTimePicker = false }) {
+                            Text(stringResource(R.string.clear_cal))
+                        }
+                        TextButton(onClick = { showTimePicker = false }) { Text(stringResource(R.string.cancel)) }
+                    }
+                }
             )
         }
     }
@@ -133,10 +180,10 @@ fun DateSelector(
                 else -> MaterialTheme.colorScheme.primary
             }
             AssistChip(
-                onClick = { showDatePicker = true },
+                onClick = { openDatePicker() },
                 label = {
                     Text(
-                        formatDate(dueDate),
+                        formatDate(dueDate) + (dueTimeMinutes?.takeIf { it in 0..1439 }?.let { " · " + formatDueTime(it) } ?: ""),
                         color = contentColor
                     )
                 },
@@ -160,14 +207,14 @@ fun DateSelector(
             GhostMetaChip(
                 label = stringResource(R.string.task_meta_add_date),
                 iconRes = R.drawable.calendar_today_24px,
-                onClick = { showDatePicker = true },
+                onClick = { openDatePicker() },
                 modifier = modifier
             )
         }
 
         else -> {
             IconButton(
-                onClick = { showDatePicker = true },
+                onClick = { openDatePicker() },
                 modifier = modifier
             ) {
                 Icon(
@@ -198,4 +245,10 @@ fun formatDate(timestamp: Long?, today: LocalDate = LocalDate.now()): String {
         today.minusDays(1) -> stringResource(R.string.yesterday)
         else -> DateTimeFormatter.ofPattern("d MMM").format(date)
     }
+}
+
+@Composable
+private fun formatDueTime(minutes: Int): String {
+    val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a"
+    return LocalTime.of(minutes / 60, minutes % 60).format(DateTimeFormatter.ofPattern(pattern))
 }

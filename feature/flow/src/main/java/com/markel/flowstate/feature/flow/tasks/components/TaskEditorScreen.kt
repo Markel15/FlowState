@@ -141,6 +141,7 @@ fun TaskEditorScreen(
                     descriptionState = viewModel.descriptionState,
                     onSubTasksChange = viewModel::updateSubTasks,
                     onDueDateChange = viewModel::updateDueDate,
+                    onDueTimeChange = viewModel::updateDueTime,
                     onReminderTimeChange = viewModel::updateReminderTime,
                     categories = categories,
                     categoriesEnabled = categoriesEnabled,

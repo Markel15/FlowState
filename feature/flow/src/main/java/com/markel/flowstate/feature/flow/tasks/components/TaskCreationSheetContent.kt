@@ -57,6 +57,8 @@ fun TaskCreationSheetContent(
     onDueDateChange: (Long?) -> Unit,
     reminderTime: Long?,
     onReminderTimeChange: (Long?) -> Unit,
+    dueTimeMinutes: Int? = null,
+    onDueTimeChange: ((Int?) -> Unit)? = null,
     titlePlaceholder: String = stringResource(R.string.new_task_placeholder),
     onSave: (String, String, Priority, Long?, Long?) -> Unit
 ) {
@@ -121,6 +123,8 @@ fun TaskCreationSheetContent(
                 DateSelector(
                     dueDate = dueDate,
                     onDueDateChange = onDueDateChange,
+                    dueTimeMinutes = dueTimeMinutes,
+                    onDueTimeChange = onDueTimeChange,
                     showLabel = true,
                     filled = false
                 )

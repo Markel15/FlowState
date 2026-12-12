@@ -212,7 +212,7 @@ class TaskEditorViewModel @Inject constructor(
         updateReadyTask(autosave = true) { it.copy(priority = value) }
 
     fun updateDueDate(value: Long?) =
-        updateReadyTask(autosave = true) { it.copy(dueDate = value) }
+        updateReadyTask(autosave = true) { it.copy(dueDate = value, dueTimeMinutes = if (value == null) null else it.dueTimeMinutes) }
 
     fun updateSubTasks(value: List<SubTask>) =
         updateReadyTask(autosave = true) { it.copy(subTasks = value) }
@@ -229,6 +229,10 @@ class TaskEditorViewModel @Inject constructor(
         updateReadyTask { it.copy(categoryId = normalizedCategoryId) }
 
         saveTask()
+    }
+
+    fun updateDueTime(value: Int?) = updateReadyTask(autosave = true) {
+        it.copy(dueTimeMinutes = if (it.dueDate != null) value?.takeIf { time -> time in 0..1439 } else null)
     }
 
     fun updateReminderTime(value: Long?) {

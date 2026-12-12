@@ -76,6 +76,7 @@ class TaskRepositoryImpl @Inject constructor(
             position = this.task.position,
             priority = priorityEnum,
             dueDate = this.task.dueDate,
+            dueTimeMinutes = this.task.dueTimeMinutes,
             completedAt = this.task.completedAt,
             reminderTime = this.task.reminderTime,
             subTasks = this.subTasks.map { it.toDomain() },
@@ -108,7 +109,8 @@ class TaskRepositoryImpl @Inject constructor(
             dueDate = this.dueDate,
             completedAt = this.completedAt,
             reminderTime = this.reminderTime,
-            categoryId = this.categoryId
+            categoryId = this.categoryId,
+            dueTimeMinutes = if (dueDate != null) dueTimeMinutes?.takeIf { it in 0..1439 } else null
         )
     }
 

@@ -31,6 +31,7 @@ data class TaskDraftState(
     val description: String = "",
     val priority: Priority = Priority.NOTHING,
     val dueDate: Long? = null,
+    val dueTimeMinutes: Int? = null,
     val reminderTime: Long? = null  // Epoch millis for the reminder alarm. Independent of dueDate.
 )
 
@@ -63,7 +64,7 @@ class TaskViewModel @Inject constructor(
     }
 
     // ── CRUD ──────────────────────────────────────────────────────────────────
-    fun addTask(title: String, description: String, priority: Priority, dueDate: Long?, reminderTime: Long?, subTasks: List<SubTask>, categoryId: Int? = Category.GENERAL_ID) {
+    fun addTask(title: String, description: String, priority: Priority, dueDate: Long?, reminderTime: Long?, subTasks: List<SubTask>, categoryId: Int? = Category.GENERAL_ID, dueTimeMinutes: Int? = null) {
         if (title.isBlank()) return
         viewModelScope.launch {
             val currentTasks = (uiState.value as? TasksUiState.Success)?.tasks ?: emptyList()
@@ -78,6 +79,7 @@ class TaskViewModel @Inject constructor(
                 position = minPosition - 1,
                 priority = priority,
                 dueDate = dueDate,
+                dueTimeMinutes = if (dueDate != null) dueTimeMinutes?.takeIf { it in 0..1439 } else null,
                 reminderTime = reminderTime,
                 subTasks = subTasks,
                 categoryId = categoryId
@@ -107,12 +109,13 @@ class TaskViewModel @Inject constructor(
     fun updateDraftTitle(value: String) { _draft.update { it.copy(title = value) } }
     fun updateDraftDescription(value: String) { _draft.update { it.copy(description = value) } }
     fun updateDraftPriority(value: Priority) { _draft.update { it.copy(priority = value) } }
-    fun updateDraftDueDate(value: Long?) { _draft.update { it.copy(dueDate = value) } }
+    fun updateDraftDueDate(value: Long?) { _draft.update { it.copy(dueDate = value, dueTimeMinutes = if (value == null) null else it.dueTimeMinutes) } }
+    fun updateDraftDueTime(value: Int?) { _draft.update { it.copy(dueTimeMinutes = if (it.dueDate != null) value?.takeIf { time -> time in 0..1439 } else null) } }
     fun updateDraftReminderTime(value: Long?) { _draft.update { it.copy(reminderTime = value) } }
 
     fun submitDraft(categoryId: Int? = Category.GENERAL_ID) {
         val d = _draft.value
-        addTask(d.title, d.description, d.priority, d.dueDate, d.reminderTime, emptyList(), categoryId)
+        addTask(d.title, d.description, d.priority, d.dueDate, d.reminderTime, emptyList(), categoryId, d.dueTimeMinutes)
         _draft.value = TaskDraftState() // reset
     }
 }

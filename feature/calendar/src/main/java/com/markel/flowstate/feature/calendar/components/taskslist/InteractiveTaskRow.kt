@@ -170,6 +170,20 @@ fun InteractiveTaskRow(
                      )
                  }
 
+                 task.dueTimeMinutes?.takeIf { task.dueDate != null && it in 0..1439 }?.let { minutes ->
+                     val context = LocalContext.current
+                     val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+                     val time = java.time.LocalTime.of(minutes / 60, minutes % 60)
+                         .format(DateTimeFormatter.ofPattern(pattern))
+                     Text(stringResource(R.string.task_planned_time, time), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                 }
+                 if (task.isDone) task.completedAt?.let { completedAt ->
+                     val context = LocalContext.current
+                     val date = java.util.Date(completedAt)
+                     val formatted = DateFormat.getDateFormat(context).format(date) + " " + DateFormat.getTimeFormat(context).format(date)
+                     Text(stringResource(R.string.task_completed_at, formatted), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                 }
+
                  // Show indicators for subtasks and reminders
                  val hasSubtasks = task.subTasks.isNotEmpty()
                  val hasReminder = task.reminderTime != null

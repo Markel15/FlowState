@@ -49,6 +49,7 @@ fun TaskEditorSheetContent(
     onSubTasksChange: (List<SubTask>) -> Unit,
     onDueDateChange: (Long?) -> Unit = {},
     onReminderTimeChange: (Long?) -> Unit = {},
+    onDueTimeChange: (Int?) -> Unit = {},
     categories: List<Category> = emptyList(),
     categoriesEnabled: Boolean = false,
     categoryId: Int? = null,
@@ -196,6 +197,8 @@ fun TaskEditorSheetContent(
         TaskMetadataChips(
             dueDate = task.dueDate,
             onDueDateChange = onDueDateChange,
+            dueTimeMinutes = task.dueTimeMinutes,
+            onDueTimeChange = onDueTimeChange,
             reminderTime = task.reminderTime,
             onReminderTimeChange = onReminderTimeChange
         )

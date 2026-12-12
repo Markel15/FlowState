@@ -14,7 +14,7 @@ import com.markel.flowstate.core.domain.Category
  */
 @Database(
     entities = [TaskEntity::class, SubTaskEntity::class, IdeaEntity::class, CheckListEntity::class, CheckListItemEntity::class, HabitEntity::class, HabitEntryEntity::class, HabitNumericEntryEntity::class, CategoryEntity::class], // List of all tables
-    version = 21,
+    version = 22,
     exportSchema = true
 )
 @TypeConverters(HabitConverters::class)
@@ -423,6 +423,12 @@ abstract class FlowStateDatabase : RoomDatabase() {
         val MIGRATION_20_21 = object : Migration(20, 21) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 ensureGeneralCategory(db)
+            }
+        }
+
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN dueTimeMinutes INTEGER")
             }
         }
     }

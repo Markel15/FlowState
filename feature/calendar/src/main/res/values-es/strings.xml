@@ -15,4 +15,6 @@
     <string name="filter_clear_all">Quitar todas</string>
     <string name="filter_apply">Aplicar</string>
     <string name="filter_keep_one">Debe quedar al menos una categoría seleccionada</string>
+    <string name="task_planned_time">Hora planificada: %1$s</string>
+    <string name="task_completed_at">Completada: %1$s</string>
 </resources>

@@ -74,6 +74,7 @@ fun CalendarScreen(
                     (uiState as? CalendarUiState.Success)?.selectedDate?.let { date ->
                         val millis = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
                         taskViewModel.updateDraftDueDate(millis)
+                        taskViewModel.updateDraftDueTime(null)
                     }
                     showCreationSheet = true
                 },
@@ -154,6 +155,8 @@ fun CalendarScreen(
                         onPriorityChange = { taskViewModel.updateDraftPriority(it) },
                         dueDate = draft.dueDate,
                         onDueDateChange = { taskViewModel.updateDraftDueDate(it) },
+                        dueTimeMinutes = draft.dueTimeMinutes,
+                        onDueTimeChange = { taskViewModel.updateDraftDueTime(it) },
                         reminderTime = draft.reminderTime,
                         onReminderTimeChange = { taskViewModel.updateDraftReminderTime(it) },
                         onSave = { _, _, _, _, _ ->
