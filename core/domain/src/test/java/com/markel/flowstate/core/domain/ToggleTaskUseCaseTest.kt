@@ -5,6 +5,9 @@ import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 
 class ToggleTaskUseCaseTest {
 
@@ -29,6 +32,18 @@ class ToggleTaskUseCaseTest {
                     updated.subTasks.all { it.reminderTime == null }
             })
         }
+    }
+
+    @Test
+    fun completingAndReopening_preservesScheduledTime() = runTest {
+        val task = Task(id = 1, title = "Scheduled", isDone = false, dueDate = 1000L, dueTimeMinutes = 1439)
+        val completed = useCase(task)
+        val reopened = useCase(completed)
+        assertTrue(completed.isDone)
+        assertFalse(reopened.isDone)
+        assertEquals(task.dueTimeMinutes, completed.dueTimeMinutes)
+        assertEquals(task.dueTimeMinutes, reopened.dueTimeMinutes)
+        coVerify(exactly = 2) { repository.upsertTask(match { it.dueDate == 1000L && it.dueTimeMinutes == 1439 }) }
     }
 
     // Just to check that marking a task as pending doesn't recover any reminder.

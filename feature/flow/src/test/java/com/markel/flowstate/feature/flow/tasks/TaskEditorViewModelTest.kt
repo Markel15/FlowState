@@ -213,6 +213,38 @@ class TaskEditorViewModelTest {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun clearingDate_alsoClearsScheduledTime() = runTest {
+        val task = Task(id = 1, title = "Task", isDone = false, dueDate = 1000L, dueTimeMinutes = 600)
+        coEvery { repository.getTaskById(1) } returns task
+        viewModel = TaskEditorViewModel(repository, toggleTaskUseCase, deleteTaskUseCase, reminderScheduler, categoryRepository, userPreferencesRepository)
+        viewModel.loadTask(1)
+        advanceUntilIdle()
+        viewModel.updateDueDate(null)
+        advanceUntilIdle()
+        assertNull(viewModel.editor.value.taskOrNull?.dueDate)
+        assertNull(viewModel.editor.value.taskOrNull?.dueTimeMinutes)
+        coVerify { repository.upsertTask(match { it.dueDate == null && it.dueTimeMinutes == null }) }
+    }
+
+    @Test
+    fun changingScheduledTime_doesNotRescheduleReminder() = runTest {
+        val reminder = System.currentTimeMillis() + 3600000L
+        val task = Task(id = 1, title = "Task", isDone = false, dueDate = 1000L, dueTimeMinutes = 600, reminderTime = reminder)
+        coEvery { repository.getTaskById(1) } returns task
+        viewModel = TaskEditorViewModel(repository, toggleTaskUseCase, deleteTaskUseCase, reminderScheduler, categoryRepository, userPreferencesRepository)
+        viewModel.loadTask(1)
+        advanceUntilIdle()
+        viewModel.updateDueTime(720)
+        advanceUntilIdle()
+        assertEquals(720, viewModel.editor.value.taskOrNull?.dueTimeMinutes)
+        assertEquals(reminder, viewModel.editor.value.taskOrNull?.reminderTime)
+        coVerify { repository.upsertTask(match { it.dueTimeMinutes == 720 && it.reminderTime == reminder }) }
+        coVerify(exactly = 0) { reminderScheduler.cancel(any()) }
+        coVerify(exactly = 0) { reminderScheduler.schedule(any(), any(), any(), any()) }
+    }
+
     @Test
     fun updateTask_callsRepositoryWithUpdatedData() = runTest {
         // GIVEN - A task loaded in the editor
