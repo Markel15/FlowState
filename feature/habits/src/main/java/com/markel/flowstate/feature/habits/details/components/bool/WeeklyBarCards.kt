@@ -82,7 +82,7 @@ fun WeeklyBarsCard(
                         else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                     },
                     modifier = Modifier.weight(1f),
-                    colors = ToggleButtonDefaults.toggleButtonColors(
+                    colors = ToggleButtonDefaults.colors(
                         checkedContainerColor = habitColor,
                         checkedContentColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
