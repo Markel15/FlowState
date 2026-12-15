@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.designsystem.R
 import com.markel.flowstate.core.designsystem.components.AnimatedUndoFab
 import com.markel.flowstate.core.designsystem.ui.rememberFabVisibilityState
@@ -42,6 +43,7 @@ fun CalendarScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val draft by taskViewModel.draft.collectAsStateWithLifecycle()
+    val agendaViewMode by viewModel.agendaViewMode.collectAsStateWithLifecycle()
 
     var showUndoButton by remember { mutableStateOf(false) }
     var pendingUndoTask by remember { mutableStateOf<Task?>(null) }
@@ -79,7 +81,7 @@ fun CalendarScreen(
                     showCreationSheet = true
                 },
                 modifier = Modifier.animateFloatingActionButton(
-                    visible = fabVisible,
+                    visible = agendaViewMode != CalendarAgendaViewMode.LIST || fabVisible,  // provisional behavior for the DAY/WEEK modes
                     alignment = Alignment.BottomEnd,
                 )
             ) {
@@ -109,6 +111,8 @@ fun CalendarScreen(
                     }
                     is CalendarUiState.Success -> {
                         CalendarContent(
+                            agendaViewMode = agendaViewMode,
+                            onAgendaViewModeChange = viewModel::setAgendaViewMode,
                             tasksByDate = state.tasksByDate,
                             selectedDate = state.selectedDate,
                             today = state.today,

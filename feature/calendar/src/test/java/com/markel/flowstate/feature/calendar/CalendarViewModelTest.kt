@@ -1,6 +1,7 @@
 package com.markel.flowstate.feature.calendar
 
 import app.cash.turbine.test
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.data.CategoryFilter
 import com.markel.flowstate.core.data.UserPreferencesRepository
 import com.markel.flowstate.core.domain.Category
@@ -49,6 +50,7 @@ class CalendarViewModelTest {
         storedFilter: MutableStateFlow<CategoryFilter> = MutableStateFlow(filter),
     ): MutableStateFlow<CategoryFilter> {
         coEvery { categoryRepository.getCategories() } returns flowOf(categories)
+        coEvery { userPreferencesRepository.calendarAgendaViewMode } returns flowOf(CalendarAgendaViewMode.LIST)
         coEvery { userPreferencesRepository.calendarCategoryFilter } returns storedFilter
         coEvery { userPreferencesRepository.categoriesEnabled } returns flowOf(categoriesEnabled)
         // Persisting the filter feeds back into the flow, as DataStore does.
@@ -63,6 +65,15 @@ class CalendarViewModelTest {
             reminderScheduler,
         )
         return storedFilter
+    }
+
+    @Test
+    fun changingAgendaView_persistsSelection() = runTest {
+        coEvery { repository.getTasks() } returns flowOf(emptyList())
+        createViewModel()
+        viewModel.setAgendaViewMode(CalendarAgendaViewMode.DAY)
+        testScheduler.advanceUntilIdle()
+        coVerify { userPreferencesRepository.saveCalendarAgendaViewMode(CalendarAgendaViewMode.DAY) }
     }
 
     // DatePicker stores dueDate as midnight UTC of the selected calendar day

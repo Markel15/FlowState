@@ -17,4 +17,13 @@
     <string name="filter_keep_one">Debe quedar al menos una categoría seleccionada</string>
     <string name="task_planned_time">Hora planificada: %1$s</string>
     <string name="task_completed_at">Completada: %1$s</string>
+    <string name="calendar_view_list">Lista</string>
+    <string name="calendar_view_day">Día</string>
+    <string name="calendar_view_week">Semana</string>
+    <string name="calendar_current_view">Vista actual: %1$s</string>
+    <string name="calendar_more">Más opciones</string>
+    <string name="calendar_more_filtered">Más opciones, filtro activo: %1$d categorías</string>
+    <string name="calendar_filter">Filtrar categorías</string>
+    <string name="calendar_go_today">Ir a hoy</string>
+    <string name="calendar_view_placeholder">Vista horaria en construcción</string>
 </resources>

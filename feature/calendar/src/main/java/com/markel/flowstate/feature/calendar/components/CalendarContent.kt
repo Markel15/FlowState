@@ -3,6 +3,8 @@ package com.markel.flowstate.feature.calendar.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -21,6 +23,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.data.CategoryFilter
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarMonthHeader
@@ -38,6 +41,8 @@ import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun CalendarContent(
+    agendaViewMode: CalendarAgendaViewMode = CalendarAgendaViewMode.LIST,
+    onAgendaViewModeChange: (CalendarAgendaViewMode) -> Unit = {},
     tasksByDate: Map<LocalDate, List<Task>>,
     selectedDate: LocalDate,
     onDateSelected: (LocalDate) -> Unit,
@@ -190,6 +195,8 @@ fun CalendarContent(
     ) {
         // MONTH HEADER
         CalendarMonthHeader(
+            agendaViewMode = agendaViewMode,
+            onAgendaViewModeChange = onAgendaViewModeChange,
             isExpanded = calendarState.isExpanded,
             monthState = calendarState.monthState,
             weekState = calendarState.weekState,
@@ -227,8 +234,14 @@ fun CalendarContent(
             weekDayMemory = weekDayMemory
         )
 
-        // TASKS LIST
-        DailyTasksSection(
+        // Day and week are deliberately placeholders until their hourly layouts exist.
+        if (agendaViewMode != CalendarAgendaViewMode.LIST) {
+            androidx.compose.material3.Text(
+                text = androidx.compose.ui.res.stringResource(com.markel.flowstate.feature.calendar.R.string.calendar_view_placeholder),
+                modifier = Modifier.padding(16.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
+        } else DailyTasksSection(
             startDate = selectedDate,
             tasksByDate = tasksByDate,
             listState = listState,
