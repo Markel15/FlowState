@@ -25,5 +25,6 @@
     <string name="calendar_more_filtered">Más opciones, filtro activo: %1$d categorías</string>
     <string name="calendar_filter">Filtrar categorías</string>
     <string name="calendar_go_today">Ir a hoy</string>
+    <string name="calendar_sin_hora">Sin hora</string>
     <string name="calendar_view_placeholder">Vista horaria en construcción</string>
 </resources>

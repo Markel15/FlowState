@@ -30,6 +30,7 @@ import com.markel.flowstate.feature.calendar.components.calendarview.CalendarMon
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWeekdaysHeader
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.CollapsibleCalendar
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
+import com.markel.flowstate.feature.calendar.components.hourly.DayGrid
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -234,20 +235,29 @@ fun CalendarContent(
             weekDayMemory = weekDayMemory
         )
 
-        // Day and week are deliberately placeholders until their hourly layouts exist.
-        if (agendaViewMode != CalendarAgendaViewMode.LIST) {
-            androidx.compose.material3.Text(
+        // Change the content below the collapsible calendar based on the view
+        when (agendaViewMode) {
+            CalendarAgendaViewMode.LIST -> DailyTasksSection(
+                startDate = selectedDate,
+                tasksByDate = tasksByDate,
+                listState = listState,
+                today = today,
+                onTaskToggle = onTaskToggle,
+                onTaskClick = onTaskClick
+            )
+
+            CalendarAgendaViewMode.DAY -> DayGrid(
+                tasks = tasksByDate[selectedDate].orEmpty(),
+                listState = listState,
+                onTaskToggle = onTaskToggle,
+                onTaskClick = onTaskClick
+            )
+
+            CalendarAgendaViewMode.WEEK -> androidx.compose.material3.Text(
                 text = androidx.compose.ui.res.stringResource(com.markel.flowstate.feature.calendar.R.string.calendar_view_placeholder),
                 modifier = Modifier.padding(16.dp),
                 style = MaterialTheme.typography.bodyMedium
             )
-        } else DailyTasksSection(
-            startDate = selectedDate,
-            tasksByDate = tasksByDate,
-            listState = listState,
-            today = today,
-            onTaskToggle = onTaskToggle,
-            onTaskClick = onTaskClick
-        )
+        }
     }
 }

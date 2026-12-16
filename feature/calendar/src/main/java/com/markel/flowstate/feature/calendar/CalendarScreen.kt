@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.designsystem.R
 import com.markel.flowstate.core.designsystem.components.AnimatedUndoFab
 import com.markel.flowstate.core.designsystem.ui.rememberFabVisibilityState
@@ -81,7 +80,7 @@ fun CalendarScreen(
                     showCreationSheet = true
                 },
                 modifier = Modifier.animateFloatingActionButton(
-                    visible = agendaViewMode != CalendarAgendaViewMode.LIST || fabVisible,  // provisional behavior for the DAY/WEEK modes
+                    visible = fabVisible,
                     alignment = Alignment.BottomEnd,
                 )
             ) {
