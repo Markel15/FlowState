@@ -26,5 +26,7 @@
     <string name="calendar_filter">Filter categories</string>
     <string name="calendar_go_today">Go to today</string>
     <string name="calendar_sin_hora">No time</string>
+    <string name="calendar_sin_hora_more">%1$d more</string>
+    <string name="calendar_sin_hora_less">Show less</string>
     <string name="calendar_view_placeholder">Hourly view coming soon</string>
 </resources>

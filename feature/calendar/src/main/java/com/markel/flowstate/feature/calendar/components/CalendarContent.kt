@@ -249,6 +249,8 @@ fun CalendarContent(
             CalendarAgendaViewMode.DAY -> DayGrid(
                 tasks = tasksByDate[selectedDate].orEmpty(),
                 listState = listState,
+                selectedDate = selectedDate,
+                today = today,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick
             )

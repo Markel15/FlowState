@@ -6,11 +6,13 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,32 +38,45 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.markel.flowstate.core.designsystem.theme.priority
 import com.markel.flowstate.core.domain.Priority
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.R
+import kotlinx.coroutines.delay
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Day view content.
  *
- * Mounted INSIDE the shared scaffold of [com.markel.flowstate.feature.calendar.components.CalendarContent]:
- * same header, same CollapsibleCalendar, and same `listState` as the agenda.
- * When toggling List ↔ Day, only this body is replaced, so the shared
- * part is not unmounted (no flickering) and scroll-driven collapsing
- * behaves identically to the agenda.
+ * Mounted INSIDE the shared scaffold of
+ * [com.markel.flowstate.feature.calendar.components.CalendarContent]:
+ * same header, same CollapsibleCalendar, and same `listState` as the
+ * agenda, so switching List ↔ Day only swaps this body (no flickering)
+ * and scroll-driven collapsing behaves identically.
+ *
+ * Final behavior: lateral columns for overlapping tasks
+ * ([positionTimedTasks]), checkbox hidden when a cluster has more than
+ * two columns, time at the end of the chip (hidden when the chip is
+ * narrow).
  */
 @Composable
 fun DayGrid(
     tasks: List<Task>,
     listState: LazyListState,
+    selectedDate: LocalDate,
+    today: LocalDate,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -62,29 +84,79 @@ fun DayGrid(
     gutterWidth: Dp = 56.dp,
 ) {
     val untimed = tasks.filter { it.dueTimeMinutes == null }
-    val timedByHour = tasks
-        .filter { it.dueTimeMinutes != null }
-        .groupBy { it.dueTimeMinutes!! / 60 }
+    val timed = tasks.filter { it.dueTimeMinutes != null }
+
+    // Chip height is fixed; expressed in minutes it becomes the overlap
+    // estimate consumed by the pure layout function.
+    val chipHeight = 30.dp
+    val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
+    val placements = positionTimedTasks(timed, chipDurationMinutes)
+        .associateBy { it.taskId }
+
+    // Clock for the now line + the initial scroll (ticks once a minute).
+    var nowMinutes by remember { mutableIntStateOf(LocalTime.now().toSecondOfDay() / 60) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000L.milliseconds)
+            nowMinutes = LocalTime.now().toSecondOfDay() / 60
+        }
+    }
+
+    // Collapse state survives date changes
+    var untimedExpanded by rememberSaveable { mutableStateOf(false) }
+
+    // Scroll behavior:
+    //  - date changes NEVER touch the scroll
+    //  - positioning happens only on a fresh entry into this view (app
+    //    start or List ↔ Day switch): today → current hour, other days
+    //    → first task − 45 min;
+    //  - returning from the editor keeps the restored position (this
+    //    flag is saved at entry level and stays true on re-entry).
+    var scrollPositioned by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    LaunchedEffect(selectedDate) {
+        if (scrollPositioned) return@LaunchedEffect
+        val target: Dp = if (selectedDate == today) {
+            hourHeight * (nowMinutes / 60f) - 60.dp
+        } else {
+            val firstTask = timed.minOfOrNull { it.dueTimeMinutes!! }
+            if (firstTask != null) {
+                hourHeight * ((firstTask - 45).coerceAtLeast(0) / 60f) - 40.dp
+            } else {
+                0.dp
+            }
+        }.coerceAtLeast(0.dp)
+        // Item 0 is the untimed strip when present; the timeline follows.
+        val timelineIndex = if (untimed.isEmpty()) 0 else 1
+        listState.scrollToItem(timelineIndex, with(density) { target.roundToPx() })
+        scrollPositioned = true
+    }
 
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
     ) {
+        // Untimed strip: first item of the grid, max 2 visible.
         if (untimed.isNotEmpty()) {
             item(key = "without-hour") {
                 NoHourSection(
                     tasks = untimed,
+                    expanded = untimedExpanded,
+                    onExpandedChange = { untimedExpanded = it },
                     onTaskToggle = onTaskToggle,
                     onTaskClick = onTaskClick,
                 )
             }
         }
-        items(count = 24) { hour ->
-            HourRow(
-                hour = hour,
-                tasks = timedByHour[hour].orEmpty(),
+        item(key = "day-timeline") {
+            DayTimeline(
+                timed = timed,
+                placements = placements,
                 hourHeight = hourHeight,
                 gutterWidth = gutterWidth,
+                chipHeight = chipHeight,
+                showNowLine = selectedDate == today,
+                nowMinutes = nowMinutes,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
             )
@@ -93,15 +165,18 @@ fun DayGrid(
 }
 
 /**
- * First grid section: Compact chips without description or
- * hour. Tap → editor; checkbox → complete.
+ * First section of the grid: untimed tasks as compact chips without
+ * description or time. Max 2 visible.
  */
 @Composable
 private fun NoHourSection(
     tasks: List<Task>,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
 ) {
+    val visible = if (expanded) tasks else tasks.take(2)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -113,79 +188,155 @@ private fun NoHourSection(
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        tasks.forEach { task ->
+        visible.forEach { task ->
             HourChip(
                 task = task,
                 showTime = false,
+                showCheckbox = true,
                 onToggle = { onTaskToggle(task) },
                 onClick = { onTaskClick(task.id) },
+            )
+        }
+        if (tasks.size > 2) {
+            val extra = tasks.size - 2
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onExpandedChange(!expanded) }
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (!expanded) {
+                    Text(
+                        text = extra.toString(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Icon(
+                    imageVector = ImageVector.vectorResource(
+                        if (expanded) R.drawable.arrow_drop_up_24px
+                        else R.drawable.arrow_drop_down_24px
+                    ),
+                    contentDescription = stringResource(
+                        if (expanded) R.string.calendar_sin_hora_less
+                        else R.string.calendar_sin_hora_more,
+                        extra,
+                    ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 00:00–24:00 timeline: hour lines + gutter labels as the background
+ * layer, the now line (today only), and the timed chips absolutely
+ * positioned by [positionTimedTasks] — overlapping tasks sit side by
+ * side in lateral columns.
+ */
+@Composable
+private fun DayTimeline(
+    timed: List<Task>,
+    placements: Map<Int, PositionedTask>,
+    hourHeight: Dp,
+    gutterWidth: Dp,
+    chipHeight: Dp,
+    showNowLine: Boolean,
+    nowMinutes: Int,
+    onTaskToggle: (Task) -> Unit,
+    onTaskClick: (Int) -> Unit,
+) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(hourHeight * 24),
+    ) {
+        val rightPadding = 12.dp
+        val contentWidth = maxWidth - gutterWidth - rightPadding
+
+        // Background: hour cells (line at the top + gutter label).
+        Column(modifier = Modifier.fillMaxSize()) {
+            repeat(24) { hour ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(hourHeight),
+                ) {
+                    HorizontalDivider(
+                        modifier = Modifier.align(Alignment.TopStart),
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                    Text(
+                        text = hourLabel(hour),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 4.dp, top = 2.dp)
+                            .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                    )
+                }
+            }
+        }
+
+        // Now line — only while viewing today .
+        if (showNowLine) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth()
+                    .offset(y = hourHeight * (nowMinutes / 60f))
+                    .height(1.5.dp)
+                    .background(MaterialTheme.colorScheme.error)
+                    .zIndex(1f),
+            )
+        }
+
+        // Timed chips in their lateral columns.
+        timed.forEach { task ->
+            val placement = placements[task.id] ?: return@forEach
+            val columns = placement.columnCount.coerceAtLeast(1)
+            val columnWidth = contentWidth / columns
+            HourChip(
+                task = task,
+                // The time hides on narrow columns so it never steals title space.
+                showTime = columnWidth >= 140.dp,
+                // More than 2 stacked in the same slot: no checkbox.
+                showCheckbox = placement.columnCount <= 2,
+                onToggle = { onTaskToggle(task) },
+                onClick = { onTaskClick(task.id) },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(
+                        x = gutterWidth + columnWidth * placement.column,
+                        y = hourHeight * (placement.startMinutes / 60f),
+                    )
+                    .width((columnWidth - 3.dp).coerceAtLeast(40.dp))
+                    .height(chipHeight)
+                    .zIndex(2f),
             )
         }
     }
 }
 
 /**
- * 1 hour row: Top line, gutter label, and tasks for that hour stacked on the right.
- */
-@Composable
-private fun HourRow(
-    hour: Int,
-    tasks: List<Task>,
-    hourHeight: Dp,
-    gutterWidth: Dp,
-    onTaskToggle: (Task) -> Unit,
-    onTaskClick: (Int) -> Unit,
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = hourHeight),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(gutterWidth)
-                    .padding(top = 4.dp, end = 10.dp),
-                contentAlignment = Alignment.TopEnd,
-            ) {
-                Text(
-                    text = hourLabel(hour),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 6.dp, top = 4.dp, end = 16.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                tasks.forEach { task ->
-                    HourChip(
-                        task = task,
-                        showTime = true,
-                        onToggle = { onTaskToggle(task) },
-                        onClick = { onTaskClick(task.id) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * Grid task chip. Full background by priority. The time goes at the END of the chip..
+ * Grid task chip. Full background by priority. The time goes at the END of the chip.
  */
 @Composable
 private fun HourChip(
     task: Task,
     showTime: Boolean,
+    showCheckbox: Boolean,
     onToggle: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val priorityColor = when (task.priority) {
         Priority.HIGH -> MaterialTheme.priority.highPriority
@@ -199,7 +350,7 @@ private fun HourChip(
     val shape = RoundedCornerShape(8.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .shadow(1.dp, shape, clip = true)
             .background(background)
@@ -209,11 +360,13 @@ private fun HourChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        ChipCheckbox(
-            done = task.isDone,
-            priorityColor = priorityColor,
-            onToggle = onToggle,
-        )
+        if (showCheckbox) {
+            ChipCheckbox(
+                done = task.isDone,
+                priorityColor = priorityColor,
+                onToggle = onToggle,
+            )
+        }
         Text(
             text = task.title,
             modifier = Modifier.weight(1f),
