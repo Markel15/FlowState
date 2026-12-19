@@ -252,7 +252,8 @@ fun CalendarContent(
                 selectedDate = selectedDate,
                 today = today,
                 onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick
+                onTaskClick = onTaskClick,
+                modifier = Modifier.padding(top = 8.dp),
             )
 
             CalendarAgendaViewMode.WEEK -> androidx.compose.material3.Text(

@@ -252,10 +252,9 @@ private fun DayTimeline(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(hourHeight * 24),
+            .height(hourHeight * 24 + 16.dp),
     ) {
-        val rightPadding = 12.dp
-        val contentWidth = maxWidth - gutterWidth - rightPadding
+        val contentWidth = maxWidth - gutterWidth
 
         // Background: individually inset, rounded hour cells. The gutter
         // remains clear so the time labels sit beside the cards.
@@ -272,21 +271,26 @@ private fun DayTimeline(
                             .offset(x = gutterWidth + 4.dp, y = 3.dp)
                             .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
                             .height((hourHeight - 6.dp).coerceAtLeast(0.dp))
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                            .clip(RoundedCornerShape(topStart = 12.dp,
+                                bottomStart = 12.dp,
+                                topEnd = 0.dp,
+                                bottomEnd = 0.dp,))
+                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
                     )
-                    Text(
-                        text = hourLabel(hour),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 4.dp, top = 2.dp)
-                            .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
+                    if (hour != 0) {
+                        Text(
+                            text = hourLabel(hour),
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 4.dp, top = 2.dp)
+                                .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip,
+                        )
+                    }
                 }
             }
         }
@@ -307,7 +311,7 @@ private fun DayTimeline(
                     .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
                     .height(lineHeight)
                     .background(markerColor)
-                    .zIndex(2f),
+                    .zIndex(4f),
             )
             Box(
                 modifier = Modifier
@@ -318,7 +322,7 @@ private fun DayTimeline(
                     )
                     .size(dotSize)
                     .background(markerColor, CircleShape)
-                    .zIndex(3f),
+                    .zIndex(5f),
             )
         }
 
@@ -326,7 +330,7 @@ private fun DayTimeline(
         timed.forEach { task ->
             val placement = placements[task.id] ?: return@forEach
             val columns = placement.columnCount.coerceAtLeast(1)
-            val columnWidth = (contentWidth - 8.dp).coerceAtLeast(0.dp) / columns
+            val columnWidth = (contentWidth - 20.dp).coerceAtLeast(0.dp) / columns
             HourChip(
                 task = task,
                 // The time hides on narrow columns so it never steals title space.
@@ -339,7 +343,7 @@ private fun DayTimeline(
                     .align(Alignment.TopStart)
                     .offset(
                         x = gutterWidth + 4.dp + columnWidth * placement.column,
-                        y = hourHeight * (placement.startMinutes / 60f),
+                        y = hourHeight * (placement.startMinutes / 60f) + 3.dp,
                     )
                     .width((columnWidth - 3.dp).coerceAtLeast(40.dp))
                     .height(chipHeight)
@@ -367,7 +371,8 @@ private fun HourChip(
         Priority.LOW -> MaterialTheme.priority.lowPriority
         Priority.NOTHING -> null
     }
-    val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainer
+    // Keep neutral tasks distinct from the hour card below them.
+    val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = if (priorityColor != null) Color.White
     else MaterialTheme.colorScheme.onSurface
     val shape = RoundedCornerShape(12.dp)
