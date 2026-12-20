@@ -26,7 +26,7 @@ fun CalendarWeekdaysHeader(){
                 text = day.getDisplayName(TextStyle.SHORT, LocalLocale.current.platformLocale).uppercase(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
             )
         }
         Spacer(Modifier.height(6.dp))
