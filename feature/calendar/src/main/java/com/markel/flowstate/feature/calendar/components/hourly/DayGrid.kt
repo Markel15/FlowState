@@ -223,6 +223,7 @@ private fun DayTimeline(
             .height(hourHeight * 24 + 16.dp),
     ) {
         val contentWidth = maxWidth - gutterWidth
+        val cellVerticalInset = 2.dp
 
         // Background: individually inset, rounded hour cells. The gutter
         // remains clear so the time labels sit beside the cards.
@@ -238,9 +239,9 @@ private fun DayTimeline(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .offset(x = gutterWidth + 4.dp, y = 3.dp)
+                            .offset(x = gutterWidth + 4.dp, y = cellVerticalInset)
                             .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
-                            .height((hourHeight - 6.dp).coerceAtLeast(0.dp))
+                            .height((hourHeight - cellVerticalInset - cellVerticalInset).coerceAtLeast(0.dp))
                             .clip(RoundedCornerShape(topStart = startRadius,
                                 bottomStart = endRadius,
                                 topEnd = 0.dp,
@@ -311,7 +312,7 @@ private fun DayTimeline(
                     .align(Alignment.TopStart)
                     .offset(
                         x = gutterWidth + 4.dp + columnWidth * placement.column,
-                        y = hourHeight * (placement.startMinutes / 60f) + 3.dp,
+                        y = hourHeight * (placement.startMinutes / 60f) + cellVerticalInset,
                     )
                     .width((columnWidth - 3.dp).coerceAtLeast(40.dp))
                     .height(chipHeight)
