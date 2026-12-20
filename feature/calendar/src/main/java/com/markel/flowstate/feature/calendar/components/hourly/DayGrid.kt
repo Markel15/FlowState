@@ -103,9 +103,6 @@ fun DayGrid(
         }
     }
 
-    // Collapse state survives date changes
-    var untimedExpanded by rememberSaveable { mutableStateOf(false) }
-
     // Scroll behavior:
     //  - date changes NEVER touch the scroll
     //  - positioning happens only on a fresh entry into this view (app
@@ -137,13 +134,12 @@ fun DayGrid(
         state = listState,
         modifier = modifier.fillMaxSize(),
     ) {
-        // Untimed strip: first item of the grid, max 2 visible.
+        // Untimed tasks occupy the left-gutter-aligned strip before the timeline.
         if (untimed.isNotEmpty()) {
             item(key = "without-hour") {
                 NoHourSection(
                     tasks = untimed,
-                    expanded = untimedExpanded,
-                    onExpandedChange = { untimedExpanded = it },
+                    gutterWidth = gutterWidth,
                     onTaskToggle = onTaskToggle,
                     onTaskClick = onTaskClick,
                 )
@@ -166,66 +162,37 @@ fun DayGrid(
 }
 
 /**
- * First section of the grid: untimed tasks as compact chips without
- * description or time. Max 2 visible.
+ * First section of the grid: all untimed tasks as compact chips, aligned
+ * to the timeline content column.
  */
 @Composable
 private fun NoHourSection(
     tasks: List<Task>,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    gutterWidth: Dp,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
 ) {
-    val visible = if (expanded) tasks else tasks.take(2)
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .padding(top = 8.dp, bottom = 16.dp),
+        verticalAlignment = Alignment.Top,
     ) {
-        Text(
-            text = stringResource(R.string.calendar_sin_hora),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        visible.forEach { task ->
-            HourChip(
-                task = task,
-                showTime = false,
-                showCheckbox = true,
-                onToggle = { onTaskToggle(task) },
-                onClick = { onTaskClick(task.id) },
-            )
-        }
-        if (tasks.size > 2) {
-            val extra = tasks.size - 2
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable { onExpandedChange(!expanded) }
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (!expanded) {
-                    Text(
-                        text = extra.toString(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Icon(
-                    imageVector = ImageVector.vectorResource(
-                        if (expanded) R.drawable.arrow_drop_up_24px
-                        else R.drawable.arrow_drop_down_24px
-                    ),
-                    contentDescription = stringResource(
-                        if (expanded) R.string.calendar_sin_hora_less
-                        else R.string.calendar_sin_hora_more,
-                        extra,
-                    ),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+        // Preserve the empty time gutter so untimed chips align with the grid.
+        Box(modifier = Modifier.width(gutterWidth))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 4.dp, end = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            tasks.forEach { task ->
+                HourChip(
+                    task = task,
+                    showTime = false,
+                    showCheckbox = true,
+                    onToggle = { onTaskToggle(task) },
+                    onClick = { onTaskClick(task.id) },
                 )
             }
         }
@@ -261,6 +228,8 @@ private fun DayTimeline(
         // remains clear so the time labels sit beside the cards.
         Column(modifier = Modifier.fillMaxSize()) {
             repeat(24) { hour ->
+                val startRadius = if (hour == 0) 12.dp else 8.dp
+                val endRadius = if (hour == 23) 12.dp else 8.dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -272,26 +241,24 @@ private fun DayTimeline(
                             .offset(x = gutterWidth + 4.dp, y = 3.dp)
                             .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
                             .height((hourHeight - 6.dp).coerceAtLeast(0.dp))
-                            .clip(RoundedCornerShape(topStart = 12.dp,
-                                bottomStart = 12.dp,
+                            .clip(RoundedCornerShape(topStart = startRadius,
+                                bottomStart = endRadius,
                                 topEnd = 0.dp,
                                 bottomEnd = 0.dp,))
                             .background(MaterialTheme.colorScheme.surfaceContainerLow),
                     )
-                    if (hour != 0) {
-                        Text(
-                            text = hourLabel(hour),
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .padding(start = 4.dp, top = 2.dp)
-                                .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.End,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip,
-                        )
-                    }
+                    Text(
+                        text = hourLabel(hour),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(start = 4.dp, top = 2.dp)
+                            .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                    )
                 }
             }
         }
@@ -376,7 +343,7 @@ private fun HourChip(
     val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = if (priorityColor != null) Color.White
     else MaterialTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(8.dp)
 
     Row(
         modifier = modifier
