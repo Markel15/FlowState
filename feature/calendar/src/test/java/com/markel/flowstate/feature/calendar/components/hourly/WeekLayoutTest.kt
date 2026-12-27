@@ -2,6 +2,7 @@ package com.markel.flowstate.feature.calendar.components.hourly
 
 import com.markel.flowstate.core.domain.Task
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -99,6 +100,29 @@ class WeekLayoutTest {
         val packed = packUntimedColumn(tasks)
         assertEquals(listOf(1, 2), packed.visible.map { it.id })
         assertEquals(2, packed.overflowCount)
+    }
+
+    @Test
+    fun `a higher limit shows more untimed chips without dropping order`() {
+        val tasks = listOf(task(1), task(2), task(3), task(4), task(5, minutes = 540))
+        val packed = packUntimedColumn(tasks, maxChips = 4)
+        assertEquals(listOf(1, 2, 3, 4), packed.visible.map { it.id })
+        assertEquals(0, packed.overflowCount)
+    }
+
+    @Test
+    fun `overflow is reported only for a day past the collapsed limit`() {
+        val monday = LocalDate.of(2026, 3, 16)
+        val tuesday = monday.plusDays(1)
+        val tasks = mapOf(
+            monday to listOf(task(1), task(2)),
+            tuesday to listOf(task(3), task(4), task(5)),
+        )
+        val days = listOf(monday, tuesday)
+        assertTrue(weekHasUntimedOverflow(tasks, days))
+        assertFalse(weekHasUntimedOverflow(tasks, listOf(monday)))
+        assertTrue(weekHasUntimed(tasks, days))
+        assertFalse(weekHasUntimed(mapOf(monday to listOf(task(9, 540))), days))
     }
 
     @Test

@@ -73,6 +73,8 @@ internal fun HourChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     compact: Boolean = false,
+    dense: Boolean = false,
+    textOverflow: TextOverflow = TextOverflow.Ellipsis,
     contentDescription: String? = null,
 ) {
     val priorityColor = when (task.priority) {
@@ -85,8 +87,10 @@ internal fun HourChip(
     val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
     val contentColor = if (priorityColor != null) Color.White
     else MaterialTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(8.dp)
-    val textStyle = if (compact) {
+    val shape = RoundedCornerShape(if (dense) 6.dp else 8.dp)
+    val horizontalPadding = if (compact || dense) 4.dp else 8.dp
+    val verticalPadding = if (dense) 1.dp else if (compact) 4.dp else 6.dp
+    val textStyle = if (compact || dense) {
         MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
     } else {
         MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
@@ -106,12 +110,9 @@ internal fun HourChip(
                     Modifier
                 },
             )
-            .padding(
-                horizontal = if (compact) 4.dp else 8.dp,
-                vertical = if (compact) 4.dp else 6.dp,
-            ),
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact || dense) 4.dp else 6.dp),
     ) {
         if (showCheckbox) {
             ChipCheckbox(
@@ -132,7 +133,8 @@ internal fun HourChip(
             color = if (task.isDone) contentColor.copy(alpha = 0.7f) else contentColor,
             textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            softWrap = false,
+            overflow = textOverflow,
         )
         if (showTime) {
             task.dueTimeMinutes

@@ -109,9 +109,8 @@ internal fun weekDates(date: LocalDate, firstDayOfWeek: DayOfWeek): List<LocalDa
 /**
  * Untimed tasks of one day, packed for the week strip.
  *
- * At most [maxChips] chips are shown. Anything beyond that is an overflow
- * count for the «+N» lane (hidden tasks, not the total). Timed tasks are
- * ignored — they belong on the grid.
+ * At most [maxChips] chips are shown. [UntimedColumn.overflowCount] is the
+ * number still hidden (not the total).
  */
 internal data class UntimedColumn(
     val visible: List<Task>,
@@ -129,6 +128,26 @@ internal fun packUntimedColumn(
         visible = untimed.take(limit),
         overflowCount = untimed.size - limit,
     )
+}
+
+/** True when any day in [days] has a task without a time. */
+internal fun weekHasUntimed(
+    tasksByDate: Map<LocalDate, List<Task>>,
+    days: List<LocalDate>,
+): Boolean = days.any { day ->
+    tasksByDate[day].orEmpty().any { it.dueTimeMinutes == null }
+}
+
+/** True when any day in [days] has more untimed tasks than the collapsed strip shows. */
+internal fun weekHasUntimedOverflow(
+    tasksByDate: Map<LocalDate, List<Task>>,
+    days: List<LocalDate>,
+    collapsedLimit: Int = 2,
+): Boolean {
+    val limit = collapsedLimit.coerceAtLeast(1)
+    return days.any { day ->
+        tasksByDate[day].orEmpty().count { it.dueTimeMinutes == null } > limit
+    }
 }
 
 /** Earliest valid planned time in [days], or null when none of them have one. */

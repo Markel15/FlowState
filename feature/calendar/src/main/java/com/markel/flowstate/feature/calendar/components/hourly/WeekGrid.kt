@@ -1,14 +1,24 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
 import android.text.format.DateFormat
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,16 +45,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -70,11 +83,12 @@ private val WeekCellRadius = 8.dp
 /** Matches the day grid's cell inset so the hour rhythm doesn't jump. */
 private val WeekCellVerticalInset = 2.dp
 
-private val WeekChipInset = 3.dp
+/** Shorter than a timed chip: the strip should not compete with the timeline. */
+private val UntimedLaneHeight = 26.dp
+private val UntimedLaneGap = 3.dp
 
-/** Two chips + the «+N» lane, kept short so the timeline stays the focus. */
-private val UntimedLaneHeight = 40.dp
-private val UntimedLaneGap = 4.dp
+/** Chips shown per day before the gutter chevron expands the strip. */
+private const val CollapsedUntimedLimit = 2
 
 /**
  * Week view content.
@@ -92,7 +106,6 @@ fun WeekGrid(
     firstDayOfWeek: DayOfWeek,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
-    onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
     hourHeight: Dp = HourlyHourHeight,
     gutterWidth: Dp = HourlyGutterWidth,
@@ -108,11 +121,14 @@ fun WeekGrid(
                 .associateBy { it.taskId }
         }
     }
-    val packedByDate = remember(tasksByDate, week) {
-        week.associateWith { date -> packUntimedColumn(tasksByDate[date].orEmpty()) }
+    var untimedExpanded by rememberSaveable(week.first()) { mutableStateOf(false) }
+    val canExpandUntimed = remember(tasksByDate, week) {
+        weekHasUntimedOverflow(tasksByDate, week, CollapsedUntimedLimit)
     }
-    val hasUntimed = packedByDate.values.any { it.visible.isNotEmpty() }
-
+    val untimedLimit = if (untimedExpanded) Int.MAX_VALUE else CollapsedUntimedLimit
+    val packedByDate = remember(tasksByDate, week, untimedLimit) {
+        week.associateWith { date -> packUntimedColumn(tasksByDate[date].orEmpty(), untimedLimit) }
+    }
     var nowMinutes by remember { mutableIntStateOf(LocalTime.now().toSecondOfDay() / 60) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -137,8 +153,8 @@ fun WeekGrid(
                 0.dp
             }
         }.coerceAtLeast(0.dp)
-        val timelineIndex = if (hasUntimed) 1 else 0
-        listState.scrollToItem(timelineIndex, with(density) { target.roundToPx() })
+        // The untimed strip is always item 0, even at height 0, so the timeline stays at 1.
+        listState.scrollToItem(1, with(density) { target.roundToPx() })
         scrollPositioned = true
     }
 
@@ -147,17 +163,17 @@ fun WeekGrid(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
-        if (hasUntimed) {
-            item(key = "week-without-hour") {
-                WeekUntimedStrip(
-                    week = week,
-                    packedByDate = packedByDate,
-                    gutterWidth = gutterWidth,
-                    onTaskToggle = onTaskToggle,
-                    onTaskClick = onTaskClick,
-                    onOpenDay = onOpenDay,
-                )
-            }
+        item(key = "week-without-hour") {
+            WeekUntimedStrip(
+                week = week,
+                packedByDate = packedByDate,
+                gutterWidth = gutterWidth,
+                showChevron = canExpandUntimed,
+                expanded = untimedExpanded,
+                onToggleExpanded = { untimedExpanded = !untimedExpanded },
+                onTaskToggle = onTaskToggle,
+                onTaskClick = onTaskClick,
+            )
         }
         item(key = "week-timeline") {
             WeekTimeline(
@@ -177,49 +193,90 @@ fun WeekGrid(
 }
 
 /**
- * Untimed tasks as a per-day strip above the grid. Two chips and a «+N»
- * lane at most; «+N» opens that day so the rest are reachable.
+ * Untimed tasks as a per-day strip above the grid. Two chips per day until
+ * the gutter chevron expands the strip; it never opens the day view.
  */
 @Composable
 private fun WeekUntimedStrip(
     week: List<LocalDate>,
     packedByDate: Map<LocalDate, UntimedColumn>,
     gutterWidth: Dp,
+    showChevron: Boolean,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
-    onOpenDay: (LocalDate) -> Unit,
 ) {
-    Row(
+    val visibleCount = packedByDate.values.sumOf { it.visible.size }
+    val stripAlpha by animateFloatAsState(
+        targetValue = if (visibleCount > 0) 1f else 0f,
+        animationSpec = tween(durationMillis = 180),
+        label = "untimedStripAlpha",
+    )
+    val chevronDescription = stringResource(
+        if (expanded) R.string.calendar_week_untimed_less_cd
+        else R.string.calendar_week_untimed_more_cd,
+    )
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.Top,
+            .graphicsLayer { alpha = stripAlpha }
+            .animateContentSize(tween(durationMillis = 220, easing = FastOutSlowInEasing))
+            .clipToBounds()
+            .padding(
+                top = if (visibleCount > 0) 4.dp else 0.dp,
+                bottom = if (visibleCount > 0) 8.dp else 0.dp,
+            ),
     ) {
-        Box(
-            modifier = Modifier
-                .width(gutterWidth)
-                .padding(start = 4.dp, end = 6.dp, top = 6.dp),
-            contentAlignment = Alignment.TopEnd,
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(
-                text = stringResource(R.string.calendar_sin_hora),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Spacer(Modifier.width(gutterWidth))
+            week.forEach { date ->
+                val packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0)
+                WeekUntimedColumn(
+                    date = date,
+                    packed = packed,
+                    onExpand = onToggleExpanded,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
-        week.forEach { date ->
-            val packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0)
-            WeekUntimedColumn(
-                date = date,
-                packed = packed,
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick,
-                onOpenDay = onOpenDay,
-                modifier = Modifier.weight(1f),
-            )
+        Box(Modifier.matchParentSize()) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .width(gutterWidth)
+                    .fillMaxHeight()
+                    .then(
+                        if (showChevron) {
+                            Modifier
+                                .semantics {
+                                    contentDescription = chevronDescription
+                                    role = Role.Button
+                                }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = onToggleExpanded,
+                                )
+                        } else {
+                            Modifier
+                        },
+                    ),
+                contentAlignment = Alignment.BottomCenter,
+            ) {
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showChevron,
+                    enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.86f, animationSpec = tween(180)),
+                    exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.86f, animationSpec = tween(140)),
+                ) {
+                    UntimedExpandIcon(expanded = expanded)
+                }
+            }
         }
     }
 }
@@ -228,9 +285,9 @@ private fun WeekUntimedStrip(
 private fun WeekUntimedColumn(
     date: LocalDate,
     packed: UntimedColumn,
+    onExpand: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
-    onOpenDay: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
@@ -249,55 +306,71 @@ private fun WeekUntimedColumn(
                     showTime = false,
                     showCheckbox = showCheckbox,
                     compact = compact,
+                    dense = true,
+                    textOverflow = TextOverflow.Clip,
                     contentDescription = weekChipDescription(task, date, includeTime = false),
                     onToggle = { onTaskToggle(task) },
                     onClick = { onTaskClick(task.id) },
-                    modifier = Modifier.height(UntimedLaneHeight),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(UntimedLaneHeight),
                 )
             }
             if (packed.overflowCount > 0) {
-                OverflowChip(
+                UntimedOverflowLabel(
                     count = packed.overflowCount,
-                    date = date,
-                    onClick = { onOpenDay(date) },
+                    onClick = onExpand,
                 )
             }
         }
     }
 }
 
+/** Icon only. The whole gutter is the button. */
 @Composable
-private fun OverflowChip(
+private fun UntimedExpandIcon(
+    expanded: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200),
+        label = "untimedChevronRotation",
+    )
+    Icon(
+        imageVector = ImageVector.vectorResource(R.drawable.expand_more_24px),
+        contentDescription = null,
+        modifier = modifier
+            .padding(bottom = 2.dp)
+            .size(26.dp)
+            .graphicsLayer { rotationZ = rotation },
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+private fun UntimedOverflowLabel(
     count: Int,
-    date: LocalDate,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val locale = LocalLocale.current.platformLocale
-    val dayLabel = date.format(DateTimeFormatter.ofPattern("EEEE d", locale))
-    val description = stringResource(R.string.calendar_week_overflow_cd, count, dayLabel)
-    Box(
+    val description = stringResource(R.string.calendar_week_overflow_cd, count)
+    Text(
+        text = stringResource(R.string.calendar_week_overflow, count),
         modifier = modifier
             .fillMaxWidth()
-            .height(UntimedLaneHeight)
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer)
-            .clickable(onClick = onClick)
-            .semantics {
-                contentDescription = description
-                role = Role.Button
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = stringResource(R.string.calendar_week_overflow, count),
-            modifier = Modifier.clearAndSetSemantics {},
-            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+            .semantics { contentDescription = description }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            ),
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.outline,
+        textAlign = TextAlign.Center,
+        maxLines = 1,
+        overflow = TextOverflow.Clip,
+    )
 }
 
 @Composable
@@ -383,7 +456,6 @@ private fun WeekDayColumn(
 ) {
     BoxWithConstraints(modifier) {
         val cardWidth = (maxWidth - WeekColumnGap).coerceAtLeast(0.dp)
-        val usable = (cardWidth - WeekChipInset * 2).coerceAtLeast(0.dp)
         val subGap = 1.dp
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -438,18 +510,19 @@ private fun WeekDayColumn(
         tasks.forEach { task ->
             val placement = placements[task.id] ?: return@forEach
             val columns = placement.columnCount.coerceAtLeast(1)
+            // Same edges as the hour card: the column gap stays, the inner inset does not.
             val subWidth = if (columns == 1) {
-                usable
+                cardWidth
             } else {
-                ((usable - subGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
+                ((cardWidth - subGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
             }
-            val chipX = WeekColumnGap / 2 + WeekChipInset +
-                (subWidth + subGap) * placement.column
+            val chipX = WeekColumnGap / 2 + (subWidth + subGap) * placement.column
             HourChip(
                 task = task,
                 showTime = subWidth >= 140.dp,
                 showCheckbox = placement.columnCount <= 2 && subWidth >= 72.dp,
                 compact = subWidth < 96.dp,
+                textOverflow = TextOverflow.Clip,
                 contentDescription = weekChipDescription(task, date, includeTime = true),
                 onToggle = { onTaskToggle(task) },
                 onClick = { onTaskClick(task.id) },

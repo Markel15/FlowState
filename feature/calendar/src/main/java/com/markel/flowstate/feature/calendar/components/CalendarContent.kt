@@ -171,7 +171,7 @@ fun CalendarContent(
     } else {
         0.dp
     }
-    // One-shot so «+N» in the week strip lands on the untimed tasks.
+    // One-shot so a caller can land the day grid on its untimed tasks.
     var revealDayUntimed by remember { mutableStateOf(false) }
 
     /*
@@ -278,11 +278,6 @@ fun CalendarContent(
                 firstDayOfWeek = firstDayOfWeek,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
-                onOpenDay = { date ->
-                    revealDayUntimed = true
-                    handleDateSelected(date)
-                    onAgendaViewModeChange(CalendarAgendaViewMode.DAY)
-                },
                 modifier = Modifier.padding(top = 8.dp),
             )
         }

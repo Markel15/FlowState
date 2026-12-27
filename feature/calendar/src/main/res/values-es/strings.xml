@@ -29,7 +29,9 @@
     <string name="calendar_sin_hora_more">%1$d más</string>
     <string name="calendar_sin_hora_less">Menos</string>
     <string name="calendar_view_placeholder">Vista horaria en construcción</string>
+    <string name="calendar_week_untimed_more_cd">Mostrar más tareas sin hora</string>
+    <string name="calendar_week_untimed_less_cd">Mostrar menos tareas sin hora</string>
     <string name="calendar_week_overflow">+%1$d</string>
-    <string name="calendar_week_overflow_cd">%1$d más sin hora, %2$s. Abre la vista de día</string>
+    <string name="calendar_week_overflow_cd">%1$d más sin hora</string>
     <string name="calendar_task_done">Completada</string>
 </resources>
