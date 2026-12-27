@@ -1,6 +1,9 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
 import com.markel.flowstate.core.domain.Task
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.temporal.TemporalAdjusters
 
 /**
  * Layout logic for the day grid (no Compose, fully unit-testable).
@@ -90,4 +93,57 @@ internal fun positionTimedTasks(
     flushCluster()
 
     return result
+}
+
+/**
+ * The seven dates of the week that contains [date], starting on
+ * [firstDayOfWeek]. Same alignment the collapsible calendar uses
+ * (`previousOrSame`), so the grid columns and the week strip name the
+ * same days.
+ */
+internal fun weekDates(date: LocalDate, firstDayOfWeek: DayOfWeek): List<LocalDate> {
+    val start = date.with(TemporalAdjusters.previousOrSame(firstDayOfWeek))
+    return List(7) { start.plusDays(it.toLong()) }
+}
+
+/**
+ * Untimed tasks of one day, packed for the week strip.
+ *
+ * At most [maxChips] chips are shown. Anything beyond that is an overflow
+ * count for the «+N» lane (hidden tasks, not the total). Timed tasks are
+ * ignored — they belong on the grid.
+ */
+internal data class UntimedColumn(
+    val visible: List<Task>,
+    val overflowCount: Int,
+)
+
+internal fun packUntimedColumn(
+    tasks: List<Task>,
+    maxChips: Int = 2,
+): UntimedColumn {
+    val limit = maxChips.coerceAtLeast(1)
+    val untimed = tasks.filter { it.dueTimeMinutes == null }
+    if (untimed.size <= limit) return UntimedColumn(untimed, overflowCount = 0)
+    return UntimedColumn(
+        visible = untimed.take(limit),
+        overflowCount = untimed.size - limit,
+    )
+}
+
+/** Earliest valid planned time in [days], or null when none of them have one. */
+internal fun firstTimedMinute(
+    tasksByDate: Map<LocalDate, List<Task>>,
+    days: List<LocalDate>,
+): Int? {
+    var earliest: Int? = null
+    for (day in days) {
+        for (task in tasksByDate[day].orEmpty()) {
+            val minutes = task.dueTimeMinutes ?: continue
+            if (minutes !in 0..1439) continue
+            val current = earliest
+            if (current == null || minutes < current) earliest = minutes
+        }
+    }
+    return earliest
 }

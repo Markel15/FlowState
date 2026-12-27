@@ -1,9 +1,6 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,7 +17,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,28 +30,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.markel.flowstate.core.designsystem.theme.priority
-import com.markel.flowstate.core.domain.Priority
 import com.markel.flowstate.core.domain.Task
-import com.markel.flowstate.feature.calendar.R
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -81,15 +65,17 @@ fun DayGrid(
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    hourHeight: Dp = 100.dp,
-    gutterWidth: Dp = 56.dp,
+    hourHeight: Dp = HourlyHourHeight,
+    gutterWidth: Dp = HourlyGutterWidth,
+    revealUntimed: Boolean = false,
+    onRevealUntimedConsumed: () -> Unit = {},
 ) {
     val untimed = tasks.filter { it.dueTimeMinutes == null }
     val timed = tasks.filter { it.dueTimeMinutes != null }
 
     // Chip height is fixed; expressed in minutes it becomes the overlap
     // estimate consumed by the pure layout function.
-    val chipHeight = 38.dp
+    val chipHeight = HourlyChipHeight
     val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
     val placements = positionTimedTasks(timed, chipDurationMinutes)
         .associateBy { it.taskId }
@@ -112,7 +98,13 @@ fun DayGrid(
     //    flag is saved at entry level and stays true on re-entry).
     var scrollPositioned by rememberSaveable { mutableStateOf(false) }
     val density = LocalDensity.current
-    LaunchedEffect(selectedDate) {
+    LaunchedEffect(selectedDate, revealUntimed) {
+        if (revealUntimed) {
+            listState.scrollToItem(0)
+            scrollPositioned = true
+            onRevealUntimedConsumed()
+            return@LaunchedEffect
+        }
         if (scrollPositioned) return@LaunchedEffect
         val target: Dp = if (selectedDate == today) {
             hourHeight * (nowMinutes / 60f) - 60.dp
@@ -268,8 +260,8 @@ private fun DayTimeline(
         if (showNowLine) {
             val markerColor = MaterialTheme.colorScheme.onSurface
             val nowOffset = hourHeight * (nowMinutes / 60f)
-            val lineHeight = 1.5.dp
-            val dotSize = 8.dp
+            val lineHeight = HourlyNowLineHeight
+            val dotSize = HourlyNowDotSize
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -320,125 +312,4 @@ private fun DayTimeline(
             )
         }
     }
-}
-
-/**
- * Grid task chip. Full background by priority. The time goes at the END of the chip.
- */
-@Composable
-private fun HourChip(
-    task: Task,
-    showTime: Boolean,
-    showCheckbox: Boolean,
-    onToggle: () -> Unit,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val priorityColor = when (task.priority) {
-        Priority.HIGH -> MaterialTheme.priority.highPriority
-        Priority.MEDIUM -> MaterialTheme.priority.mediumPriority
-        Priority.LOW -> MaterialTheme.priority.lowPriority
-        Priority.NOTHING -> null
-    }
-    // Keep neutral tasks distinct from the hour card below them.
-    val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (priorityColor != null) Color.White
-    else MaterialTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(8.dp)
-
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(1.dp, shape, clip = true)
-            .background(background)
-            .clip(shape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (showCheckbox) {
-            ChipCheckbox(
-                done = task.isDone,
-                priorityColor = priorityColor,
-                onToggle = onToggle,
-            )
-        }
-        Text(
-            text = task.title,
-            modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-            color = if (task.isDone) contentColor.copy(alpha = 0.7f) else contentColor,
-            textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (showTime) {
-            task.dueTimeMinutes
-                ?.takeIf { it in 0..1439 }
-                ?.let { minutes ->
-                    val context = LocalContext.current
-                    val pattern =
-                        if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
-                    val time = LocalTime.of(minutes / 60, minutes % 60)
-                        .format(DateTimeFormatter.ofPattern(pattern))
-                    Text(
-                        text = time,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = contentColor.copy(alpha = 0.85f),
-                        maxLines = 1,
-                    )
-                }
-        }
-    }
-}
-
-/**
- * Compact chip checkbox
- */
-@Composable
-private fun ChipCheckbox(
-    done: Boolean,
-    priorityColor: Color?,
-    onToggle: () -> Unit,
-) {
-    val border = if (priorityColor != null) Color.White.copy(alpha = 0.85f)
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    val fill = when {
-        done && priorityColor != null -> Color.White
-        done -> MaterialTheme.colorScheme.primary
-        else -> Color.Transparent
-    }
-    val glyph = when {
-        done && priorityColor != null -> priorityColor
-        done -> Color.White
-        else -> Color.Transparent
-    }
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(18.dp)
-            .clip(RoundedCornerShape(5.dp))
-            .background(fill)
-            .border(1.2.dp, if (done && priorityColor == null) MaterialTheme.colorScheme.primary else border, RoundedCornerShape(5.dp))
-            .clickable(onClick = onToggle),
-    ) {
-        if (done) {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.check_24px),
-                contentDescription = "Mark as incomplete",
-                tint = glyph,
-                modifier = Modifier.size(11.dp),
-            )
-        }
-    }
-}
-
-/** Gutter label: "09:00" in 24h, "9 AM" in 12h. */
-@Composable
-private fun hourLabel(hour: Int): String {
-    val context = LocalContext.current
-    val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h a"
-    return LocalTime.of(hour, 0).format(DateTimeFormatter.ofPattern(pattern))
 }

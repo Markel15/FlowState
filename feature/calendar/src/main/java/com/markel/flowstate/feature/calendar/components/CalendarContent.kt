@@ -31,6 +31,8 @@ import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWee
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.CollapsibleCalendar
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
 import com.markel.flowstate.feature.calendar.components.hourly.DayGrid
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyGutterWidth
+import com.markel.flowstate.feature.calendar.components.hourly.WeekGrid
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -163,6 +165,15 @@ fun CalendarContent(
         }
     }
 
+    // Week grid columns start after the time gutter.
+    val weekGutter = if (agendaViewMode == CalendarAgendaViewMode.WEEK) {
+        HourlyGutterWidth
+    } else {
+        0.dp
+    }
+    // One-shot so «+N» in the week strip lands on the untimed tasks.
+    var revealDayUntimed by remember { mutableStateOf(false) }
+
     /*
      * Watchdog (event-driven): the fold must NEVER rest at an intermediate
      * position. It observes the PROGRESS itself, not the flags around it: to
@@ -221,7 +232,7 @@ fun CalendarContent(
         )
 
         // WEEKDAYS
-        CalendarWeekdaysHeader()
+        CalendarWeekdaysHeader(leadingInset = weekGutter)
 
         // CALENDAR — month ⇄ week as one continuous element
         CollapsibleCalendar(
@@ -232,7 +243,8 @@ fun CalendarContent(
             firstDayOfWeek = firstDayOfWeek,
             onDateSelected = handleDateSelected,
             monthDayMemory = monthDayMemory,
-            weekDayMemory = weekDayMemory
+            weekDayMemory = weekDayMemory,
+            modifier = if (weekGutter > 0.dp) Modifier.padding(start = weekGutter) else Modifier,
         )
 
         // Change the content below the collapsible calendar based on the view
@@ -253,13 +265,25 @@ fun CalendarContent(
                 today = today,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
+                revealUntimed = revealDayUntimed,
+                onRevealUntimedConsumed = { revealDayUntimed = false },
                 modifier = Modifier.padding(top = 8.dp),
             )
 
-            CalendarAgendaViewMode.WEEK -> androidx.compose.material3.Text(
-                text = androidx.compose.ui.res.stringResource(com.markel.flowstate.feature.calendar.R.string.calendar_view_placeholder),
-                modifier = Modifier.padding(16.dp),
-                style = MaterialTheme.typography.bodyMedium
+            CalendarAgendaViewMode.WEEK -> WeekGrid(
+                tasksByDate = tasksByDate,
+                listState = listState,
+                selectedDate = selectedDate,
+                today = today,
+                firstDayOfWeek = firstDayOfWeek,
+                onTaskToggle = onTaskToggle,
+                onTaskClick = onTaskClick,
+                onOpenDay = { date ->
+                    revealDayUntimed = true
+                    handleDateSelected(date)
+                    onAgendaViewModeChange(CalendarAgendaViewMode.DAY)
+                },
+                modifier = Modifier.padding(top = 8.dp),
             )
         }
     }

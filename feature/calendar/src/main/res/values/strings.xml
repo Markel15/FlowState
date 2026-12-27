@@ -29,4 +29,7 @@
     <string name="calendar_sin_hora_more">%1$d more</string>
     <string name="calendar_sin_hora_less">Show less</string>
     <string name="calendar_view_placeholder">Hourly view coming soon</string>
+    <string name="calendar_week_overflow">+%1$d</string>
+    <string name="calendar_week_overflow_cd">%1$d more without a time, %2$s. Opens the day view</string>
+    <string name="calendar_task_done">Completed</string>
 </resources>
