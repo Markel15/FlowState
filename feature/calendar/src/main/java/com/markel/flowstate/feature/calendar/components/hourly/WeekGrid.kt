@@ -48,7 +48,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -135,27 +134,6 @@ fun WeekGrid(
             delay(60_000L.milliseconds)
             nowMinutes = LocalTime.now().toSecondOfDay() / 60
         }
-    }
-
-    var scrollPositioned by rememberSaveable {
-        mutableStateOf(false)
-    }
-    val density = LocalDensity.current
-    LaunchedEffect(selectedDate) {
-        if (scrollPositioned) return@LaunchedEffect
-        val target: Dp = if (today in week) {
-            hourHeight * (nowMinutes / 60f) - 60.dp
-        } else {
-            val firstTask = firstTimedMinute(tasksByDate, week)
-            if (firstTask != null) {
-                hourHeight * ((firstTask - 45).coerceAtLeast(0) / 60f) - 40.dp
-            } else {
-                0.dp
-            }
-        }.coerceAtLeast(0.dp)
-        // The untimed strip is always item 0, even at height 0, so the timeline stays at 1.
-        listState.scrollToItem(1, with(density) { target.roundToPx() })
-        scrollPositioned = true
     }
 
     LazyColumn(

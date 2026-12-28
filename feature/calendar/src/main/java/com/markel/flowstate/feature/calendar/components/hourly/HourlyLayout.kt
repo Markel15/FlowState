@@ -191,7 +191,7 @@ internal fun initialHourlyAnchorMinutes(
     nowMinutes: Int,
     tasksByDate: Map<LocalDate, List<Task>>,
     nowLeadMinutes: Int = 60,
-    taskLeadMinutes: Int = 45,
+    taskLeadMinutes: Int = 60,
 ): Int {
     val target = if (today in days) {
         nowMinutes - nowLeadMinutes

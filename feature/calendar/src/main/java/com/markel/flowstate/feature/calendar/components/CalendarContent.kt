@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -32,12 +33,17 @@ import com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
 import com.markel.flowstate.feature.calendar.components.hourly.DayGrid
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyGutterWidth
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyHourHeight
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyTimelineItemIndex
+import com.markel.flowstate.feature.calendar.components.hourly.initialHourlyAnchorMinutes
+import com.markel.flowstate.feature.calendar.components.hourly.weekDates
 import com.markel.flowstate.feature.calendar.components.hourly.WeekGrid
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import kotlin.time.Duration.Companion.milliseconds
@@ -176,6 +182,36 @@ fun CalendarContent(
     }
     // One-shot so a caller can land the day grid on its untimed tasks.
     var revealDayUntimed by remember { mutableStateOf(false) }
+
+    /*
+     * Initial placement of the hourly scroll.
+     */
+    var hourlyAnchorApplied by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val currentTasksByDate by rememberUpdatedState(tasksByDate)
+    LaunchedEffect(agendaViewMode) {
+        if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+            hourlyAnchorApplied = false
+            return@LaunchedEffect
+        }
+        if (hourlyAnchorApplied) return@LaunchedEffect
+        val days = if (agendaViewMode == CalendarAgendaViewMode.WEEK) {
+            weekDates(selectedDate, firstDayOfWeek)
+        } else {
+            listOf(selectedDate)
+        }
+        val minutes = initialHourlyAnchorMinutes(
+            days = days,
+            today = today,
+            nowMinutes = LocalTime.now().toSecondOfDay() / 60,
+            tasksByDate = currentTasksByDate,
+        )
+        hourlyListState.scrollToItem(
+            HourlyTimelineItemIndex,
+            with(density) { (HourlyHourHeight * (minutes / 60f)).roundToPx() },
+        )
+        hourlyAnchorApplied = true
+    }
 
     // The list that is actually on screen: the fold watchdog must observe that one
     val activeListState = if (agendaViewMode == CalendarAgendaViewMode.LIST) {

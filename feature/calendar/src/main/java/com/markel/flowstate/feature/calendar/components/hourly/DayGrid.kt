@@ -23,14 +23,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -87,37 +84,6 @@ fun DayGrid(
             delay(60_000L.milliseconds)
             nowMinutes = LocalTime.now().toSecondOfDay() / 60
         }
-    }
-
-    // Scroll behavior:
-    //  - date changes NEVER touch the scroll
-    //  - positioning happens only on a fresh entry into this view (app
-    //    start or List ↔ Day switch): today → current hour, other days
-    //    → first task − 45 min;
-    //  - returning from the editor keeps the restored position (this
-    //    flag is saved at entry level and stays true on re-entry).
-    var scrollPositioned by rememberSaveable { mutableStateOf(false) }
-    val density = LocalDensity.current
-    LaunchedEffect(selectedDate, revealUntimed) {
-        if (revealUntimed) {
-            listState.scrollToItem(0)
-            scrollPositioned = true
-            onRevealUntimedConsumed()
-            return@LaunchedEffect
-        }
-        if (scrollPositioned) return@LaunchedEffect
-        val target: Dp = if (selectedDate == today) {
-            hourHeight * (nowMinutes / 60f) - 60.dp
-        } else {
-            val firstTask = timed.minOfOrNull { it.dueTimeMinutes!! }
-            if (firstTask != null) {
-                hourHeight * ((firstTask - 45).coerceAtLeast(0) / 60f) - 40.dp
-            } else {
-                0.dp
-            }
-        }.coerceAtLeast(0.dp)
-        listState.scrollToItem(HourlyTimelineItemIndex, with(density) { target.roundToPx() })
-        scrollPositioned = true
     }
 
     LazyColumn(
