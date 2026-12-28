@@ -166,3 +166,13 @@ internal fun firstTimedMinute(
     }
     return earliest
 }
+
+/**
+ * Stable keys of the two items every hourly list emits, in this order:
+ * the untimed strip (index 0) and the 24 h timeline (index 1).
+ */
+internal const val HourlyUntimedItemKey = "hourly-untimed"
+internal const val HourlyTimelineItemKey = "hourly-timeline"
+
+/** The timeline is always index 1: the untimed item is emitted even when empty. */
+internal const val HourlyTimelineItemIndex = 1

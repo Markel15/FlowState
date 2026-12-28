@@ -163,7 +163,7 @@ fun WeekGrid(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 96.dp),
     ) {
-        item(key = "week-without-hour") {
+        item(key = HourlyUntimedItemKey) {
             WeekUntimedStrip(
                 week = week,
                 packedByDate = packedByDate,
@@ -175,7 +175,7 @@ fun WeekGrid(
                 onTaskClick = onTaskClick,
             )
         }
-        item(key = "week-timeline") {
+        item(key = HourlyTimelineItemKey) {
             WeekTimeline(
                 week = week,
                 tasksByDate = tasksByDate,

@@ -116,9 +116,7 @@ fun DayGrid(
                 0.dp
             }
         }.coerceAtLeast(0.dp)
-        // Item 0 is the untimed strip when present; the timeline follows.
-        val timelineIndex = if (untimed.isEmpty()) 0 else 1
-        listState.scrollToItem(timelineIndex, with(density) { target.roundToPx() })
+        listState.scrollToItem(HourlyTimelineItemIndex, with(density) { target.roundToPx() })
         scrollPositioned = true
     }
 
@@ -126,9 +124,8 @@ fun DayGrid(
         state = listState,
         modifier = modifier.fillMaxSize(),
     ) {
-        // Untimed tasks occupy the left-gutter-aligned strip before the timeline.
-        if (untimed.isNotEmpty()) {
-            item(key = "without-hour") {
+        item(key = HourlyUntimedItemKey) {
+            if (untimed.isNotEmpty()) {
                 NoHourSection(
                     tasks = untimed,
                     gutterWidth = gutterWidth,
@@ -137,7 +134,7 @@ fun DayGrid(
                 )
             }
         }
-        item(key = "day-timeline") {
+        item(key = HourlyTimelineItemKey) {
             DayTimeline(
                 timed = timed,
                 placements = placements,
