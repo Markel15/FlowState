@@ -53,7 +53,10 @@ fun CalendarContent(
     onTaskClick: (Int) -> Unit,
     // Hoisted from CalendarScreen so that the screen can derive
     // FAB visibility from the same LazyListState that drives this list.
+    // Agenda (LIST) position; DailyTasksSection mirrors into it for the FAB.
     listState: LazyListState,
+    // Day + Week share this single state: same items, same hour scale.
+    hourlyListState: LazyListState,
     today: LocalDate = LocalDate.now(),
     categoriesEnabled: Boolean = false,
     categoryFilter: CategoryFilter = CategoryFilter.All,
@@ -174,6 +177,13 @@ fun CalendarContent(
     // One-shot so a caller can land the day grid on its untimed tasks.
     var revealDayUntimed by remember { mutableStateOf(false) }
 
+    // The list that is actually on screen: the fold watchdog must observe that one
+    val activeListState = if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+        listState
+    } else {
+        hourlyListState
+    }
+
     /*
      * Watchdog (event-driven): the fold must NEVER rest at an intermediate
      * position. It observes the PROGRESS itself, not the flags around it: to
@@ -183,7 +193,7 @@ fun CalendarContent(
      * pending wait, so the check only runs once the progress has stopped moving.
      */
     val currentSelectedDate by rememberUpdatedState(selectedDate)
-    LaunchedEffect(calendarState, listState) {
+    LaunchedEffect(calendarState, activeListState) {
         snapshotFlow { calendarState.progress.value }
             .filter { it > 0.0001f && it < 0.9999f } // only mid-states matter
             .collectLatest {
@@ -192,7 +202,7 @@ fun CalendarContent(
                 val progress = calendarState.progress.value
                 val idle = !calendarState.isSettling &&
                     !calendarState.isDragging &&
-                    !listState.isScrollInProgress
+                    !activeListState.isScrollInProgress
                 if (idle && progress > 0.0001f && progress < 0.9999f) {
                     calendarState.settleAsync(0f, currentSelectedDate)
                 }
@@ -260,7 +270,7 @@ fun CalendarContent(
 
             CalendarAgendaViewMode.DAY -> DayGrid(
                 tasks = tasksByDate[selectedDate].orEmpty(),
-                listState = listState,
+                listState = hourlyListState,
                 selectedDate = selectedDate,
                 today = today,
                 onTaskToggle = onTaskToggle,
@@ -272,7 +282,7 @@ fun CalendarContent(
 
             CalendarAgendaViewMode.WEEK -> WeekGrid(
                 tasksByDate = tasksByDate,
-                listState = listState,
+                listState = hourlyListState,
                 selectedDate = selectedDate,
                 today = today,
                 firstDayOfWeek = firstDayOfWeek,

@@ -176,3 +176,28 @@ internal const val HourlyTimelineItemKey = "hourly-timeline"
 
 /** The timeline is always index 1: the untimed item is emitted even when empty. */
 internal const val HourlyTimelineItemIndex = 1
+
+/** Latest minute worth scrolling to (23:00). */
+internal const val MaxHourlyAnchorMinute = 23 * 60
+
+/**
+ * Minute of the day that should sit at the top of the viewport the first time
+ * an hourly view is shown: the current hour for today, otherwise a bit above
+ * the first planned task.
+ */
+internal fun initialHourlyAnchorMinutes(
+    days: List<LocalDate>,
+    today: LocalDate,
+    nowMinutes: Int,
+    tasksByDate: Map<LocalDate, List<Task>>,
+    nowLeadMinutes: Int = 60,
+    taskLeadMinutes: Int = 45,
+): Int {
+    val target = if (today in days) {
+        nowMinutes - nowLeadMinutes
+    } else {
+        val firstTask = firstTimedMinute(tasksByDate, days) ?: return 0
+        firstTask - taskLeadMinutes
+    }
+    return target.coerceIn(0, MaxHourlyAnchorMinute)
+}

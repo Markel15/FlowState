@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.markel.flowstate.core.designsystem.R
 import com.markel.flowstate.core.designsystem.components.AnimatedUndoFab
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.designsystem.ui.rememberFabVisibilityState
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.CalendarContent
@@ -50,10 +51,20 @@ fun CalendarScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
 
     // ── Scroll-aware FAB visibility ────────────────────────
-    // The Calendar list has no empty case.
-    val calendarListState = rememberLazyListState()
+    // Two scroll owners, one per "axis":
+    //  - agendaListState: the agenda (LIST). DailyTasksSection owns its own
+    //    list and only mirrors its position here, for the FAB.
+    //  - hourlyListState: Day + Week share this one instance. Same items, same
+    //    hour scale, so the scroll is shared by construction.
+    val agendaListState = rememberLazyListState()
+    val hourlyListState = rememberLazyListState()
+    val activeListState = if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+        agendaListState
+    } else {
+        hourlyListState
+    }
     val fabVisible by rememberFabVisibilityState(
-        lazyListState = calendarListState,
+        lazyListState = activeListState,
     )
 
     LaunchedEffect(showUndoButton) {
@@ -131,7 +142,8 @@ fun CalendarScreen(
 
                                 }
                             },
-                            listState = calendarListState
+                            listState = agendaListState,
+                            hourlyListState = hourlyListState,
                         )
                     }
                 }
