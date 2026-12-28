@@ -1,0 +1,1026 @@
+From f4cae3cc9ab5a0885ca0b43342da0def8266efd2 Mon Sep 17 00:00:00 2001
+From: Markel <markel@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 19:47:42 +0000
+Subject: [PATCH] refactor(calendar): draw the week with one generic hourly
+ grid
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The day and the week were two independent implementations of the same
+timeline: same gutter, same 24 hour slots, same chip packing
+(`positionTimedTasks` was already shared), but different layouts — the day
+draws one card offset by the gutter, the week draws seven weighted columns.
+Their insets and corner radii matched by hand: 2 dp vertical inset, 8 dp
+inner radius, 12 dp on the block's outer corners.
+
+That is fine while the two views are never on screen together. It stops
+being fine for the Day <-> Week transition we want: the intermediate frame
+is one column widening while six others appear, which no crossfade or
+shared-element trick can express — it needs a single layout that can be at
+any point between the two.
+
+So this commit extracts that single layout:
+
+- `HourlyGrid(days, tasksByDate, ...)` draws the gutter plus one column per
+  day and takes `progress` (0 = day layout, 1 = week layout). The grid has
+  no idea whether it is showing a day or a week; it is told how many days
+  and where it is in the transition.
+- `HourlyGeometry.kt` holds the maths as pure functions over Floats
+  (`columnFraction`, `hourCellInsets`, `hourCellCorners`, `chipGapDp`), the
+  same way `positionTimedTasks` and `initialHourlyAnchorMinutes` already
+  work on plain minutes. No Compose import, so it is unit tested normally
+  and the animated case runs through exactly the same code as the static
+  ones instead of a parallel implementation.
+- `WeekGrid` becomes a thin wrapper: it resolves which seven dates the week
+  has, owns the untimed strip, and hands the grid `progress = 1f`.
+  `WeekTimeline` and `WeekDayColumn` (the two private composables that
+  described the week layout) are gone.
+
+The week must look *identical* after this, and it does: every constant that
+lived in `WeekGrid.kt` moved into the geometry file with the same value
+(3 dp column gap, so 1.5 dp per side; 8 dp card radius; 12 dp on the outer
+corners of the first and last day at hour 0 and 23; 2 dp vertical inset),
+and `progress = 1f` makes each interpolation return its week endpoint
+exactly. The seven columns still sum to `weight(1f)` each; the untimed
+strip and its chevron are untouched.
+
+Also here, because they were left red in `80eb822` and the file belongs to
+this area anyway: the two `HourlyAnchorTest` cases that still assumed a
+45 minute lead. The app now leads by 60, so the expected value follows
+(9 * 60 - 60) and the clamp case drives `taskLeadMinutes = 30` explicitly —
+with a 60 minute lead the latest possible task (23:59) anchors at 1379,
+below `MaxHourlyAnchorMinute`, so the clamp became unreachable from the
+default. The clamp stays in the app; only the test asks for a shorter lead.
+
+Deliberately out of scope:
+
+- The day keeps using `DayGrid` until F3.2, so this commit cannot regress
+  it. `HourlyGrid` already reproduces the day endpoint (4 dp insets, left
+  rounded and right square, 3 dp chip gap) but nothing calls it with
+  `progress = 0f` yet.
+- The untimed strip is still week-only; unifying it is F3.3.
+- No animation: F3.1/F3.2 only use the two extremes of `progress`. F3.4
+  feeds an `Animatable`, and no view code has to change for that.
+
+New `HourlyGeometryTest` pins both endpoints and the midpoints, so F3.2 and
+F3.4 can check they did not move either end.
+---
+ .../components/hourly/HourlyGeometry.kt       | 155 ++++++++++
+ .../calendar/components/hourly/HourlyGrid.kt  | 273 ++++++++++++++++++
+ .../calendar/components/hourly/WeekGrid.kt    | 238 +--------------
+ .../components/hourly/HourlyAnchorTest.kt     |   8 +-
+ .../components/hourly/HourlyGeometryTest.kt   | 125 ++++++++
+ 5 files changed, 573 insertions(+), 226 deletions(-)
+ create mode 100644 feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometry.kt
+ create mode 100644 feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGrid.kt
+ create mode 100644 feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometryTest.kt
+
+diff --git a/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometry.kt b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometry.kt
+new file mode 100644
+index 0000000..ec21dfd
+--- /dev/null
++++ b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometry.kt
+@@ -0,0 +1,155 @@
++package com.markel.flowstate.feature.calendar.components.hourly
++
++/**
++ * Geometry of the hourly grid: how much width each day takes, how far the hour
++ * card is inset inside its column and how its corners are rounded — for any
++ * number of days and for any point of the Day <-> Week transition.
++ *
++ * No Compose here on purpose (dp as plain [Float], like [positionTimedTasks]
++ * uses plain minutes) so the maths can be unit tested and so the animated case
++ * runs through exactly the same arithmetic as the two static ones.
++ *
++ * [progress] is the single knob:
++ *  - `0f` = Day: one column takes the whole width and the card keeps a 4 dp
++ *    inset on both sides, rounded on the left, square on the right.
++ *  - `1f` = Week: each of the N columns takes `1/N` and every card is an
++ *    independent 8 dp card, with a 12 dp radius on the four outer corners of
++ *    the whole block.
++ *
++ * Anything between the two is a valid intermediate layout. F3.1 and F3.2 only
++ * ever pass one of the extremes; F3.4 feeds the real number, in which case
++ * every value below is already a legal in-between frame and no view code has
++ * to change.
++ */
++
++// --- Shared ---------------------------------------------------------------
++
++/** Hours drawn by the grid. */
++internal const val GridHourCount = 24
++
++/** Vertical inset of the hour card. The same in both views: keeps the hour rhythm. */
++internal const val HourCellVerticalInsetDp = 2f
++
++/** Independent cards. 8 dp matches the chip corner and the day grid's inner radius. */
++internal const val HourCellRadiusDp = 8f
++
++/** Bigger radius on the four outer corners of the whole timeline block. */
++internal const val HourCellOuterRadiusDp = 12f
++
++// --- Week endpoint --------------------------------------------------------
++
++/**
++ * Gap between day columns. Half of it goes on each side of a column, so the
++ * card center stays on the calendar day's center.
++ */
++internal const val HourColumnGapDp = 3f
++
++/** Gap between the chips of one cluster when they overlap. */
++internal const val HourChipGapDp = 1f
++
++// --- Day endpoint --------------------------------------------------------
++
++/**
++ * Left/right inset of the single wide card of the Day view. The same 4 dp the
++ * day grid used when it drew its own cells.
++ */
++internal const val DayCellInsetDp = 4f
++
++/** Gap between the chips of one cluster in the day view (wider columns, wider gap). */
++internal const val DayChipGapDp = 3f
++
++// --- Width ----------------------------------------------------------------
++
++/**
++ * Share of the width a column takes, as a fraction of the available width.
++ *
++ * In the day layout only [selectedIndex] has width (`1f`, the others `0f`); in
++ * the week layout all of them take `1/dayCount`. Row weights are proportional,
++ * so returning `1/N` for every column already splits the row evenly.
++ */
++internal fun columnFraction(
++    index: Int,
++    selectedIndex: Int,
++    dayCount: Int,
++    progress: Float,
++): Float {
++    if (dayCount <= 1) return 1f
++    val day = if (index == selectedIndex) 1f else 0f
++    return lerp(day, 1f / dayCount, progress.coerceIn(0f, 1f))
++}
++
++// --- Card ----------------------------------------------------------------
++
++/** Horizontal and vertical insets of an hour card. They do not depend on the hour. */
++internal data class HourCellInsets(
++    val startDp: Float,
++    val endDp: Float,
++    val verticalDp: Float,
++) {
++    /** Width left for the card inside a column [columnWidthDp] wide. */
++    fun cardWidthDp(columnWidthDp: Float): Float =
++        (columnWidthDp - startDp - endDp).coerceAtLeast(0f)
++}
++
++internal fun hourCellInsets(progress: Float): HourCellInsets {
++    val p = progress.coerceIn(0f, 1f)
++    val weekSide = HourColumnGapDp / 2f
++    return HourCellInsets(
++        startDp = lerp(DayCellInsetDp, weekSide, p),
++        endDp = lerp(DayCellInsetDp, weekSide, p),
++        verticalDp = HourCellVerticalInsetDp,
++    )
++}
++
++/** Corner radii of one card, clockwise from the top-left. */
++internal data class HourCellCorners(
++    val topStartDp: Float,
++    val topEndDp: Float,
++    val bottomStartDp: Float,
++    val bottomEndDp: Float,
++)
++
++/**
++ * Corner radii of the card at [hour] of [dayIndex].
++ *
++ * Only the first and the last hour — and, in the week, the first and the last
++ * day — get the outer radius, so the 24 cells read as one block instead of 24
++ * pills. The day layout is square on the right: it is the only column, so
++ * there is no neighbour to separate from.
++ */
++internal fun hourCellCorners(
++    dayIndex: Int,
++    dayCount: Int,
++    hour: Int,
++    progress: Float,
++): HourCellCorners {
++    val p = progress.coerceIn(0f, 1f)
++    val isFirstDay = dayIndex == 0
++    val isLastDay = dayIndex == dayCount - 1
++    val isFirstHour = hour == 0
++    val isLastHour = hour == GridHourCount - 1
++
++    // Week: independent cards, big radius only on the block's outer corners.
++    val weekTopStart = if (isFirstHour && isFirstDay) HourCellOuterRadiusDp else HourCellRadiusDp
++    val weekTopEnd = if (isFirstHour && isLastDay) HourCellOuterRadiusDp else HourCellRadiusDp
++    val weekBottomStart = if (isLastHour && isFirstDay) HourCellOuterRadiusDp else HourCellRadiusDp
++    val weekBottomEnd = if (isLastHour && isLastDay) HourCellOuterRadiusDp else HourCellRadiusDp
++
++    // Day: rounded on the timeline edge only.
++    val dayTopStart = if (isFirstHour) HourCellOuterRadiusDp else HourCellRadiusDp
++    val dayBottomStart = if (isLastHour) HourCellOuterRadiusDp else HourCellRadiusDp
++
++    return HourCellCorners(
++        topStartDp = lerp(dayTopStart, weekTopStart, p),
++        topEndDp = lerp(0f, weekTopEnd, p),
++        bottomStartDp = lerp(dayBottomStart, weekBottomStart, p),
++        bottomEndDp = lerp(0f, weekBottomEnd, p),
++    )
++}
++
++/** Gap between the chips of one cluster: narrow columns pack tighter. */
++internal fun chipGapDp(progress: Float): Float =
++    lerp(DayChipGapDp, HourChipGapDp, progress.coerceIn(0f, 1f))
++
++private fun lerp(start: Float, stop: Float, fraction: Float): Float =
++    start + (stop - start) * fraction
+diff --git a/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGrid.kt b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGrid.kt
+new file mode 100644
+index 0000000..57d615f
+--- /dev/null
++++ b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGrid.kt
+@@ -0,0 +1,273 @@
++package com.markel.flowstate.feature.calendar.components.hourly
++
++import android.text.format.DateFormat
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.BoxWithConstraints
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxHeight
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.offset
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.layout.width
++import androidx.compose.foundation.shape.CircleShape
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalLocale
++import androidx.compose.ui.res.stringResource
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.dp
++import androidx.compose.ui.zIndex
++import com.markel.flowstate.core.domain.Task
++import com.markel.flowstate.feature.calendar.R
++import java.time.LocalDate
++import java.time.LocalTime
++import java.time.format.DateTimeFormatter
++
++/**
++ * The hourly timeline: a gutter with the 24 hour labels plus one column per day.
++ *
++ * This is the single grid behind the day and the week view. [days] with one
++ * element and `progress = 0f` is the day layout; seven elements and
++ * `progress = 1f` is the week layout; anything in between is a legal
++ * intermediate layout — that is what the Day <-> Week morph needs, and it is
++ * why the geometry lives in [columnFraction] / [hourCellInsets] /
++ * [hourCellCorners] instead of being hardcoded per view.
++ *
++ * In F3.1 only the week is wired: `WeekGrid` is a thin wrapper that puts the
++ * untimed strip on top of this grid. The day still draws its own cells in
++ * `DayGrid` until F3.2, which is why both [gutterWidth] and [hourHeight] stay
++ * parameters: the day grid measures its content against its own gutter.
++ *
++ * [tasksByDate] is keyed by date, so a caller can hand over the tasks of the
++ * seven days without the grid knowing how the week was built.
++ */
++@Composable
++internal fun HourlyGrid(
++    days: List<LocalDate>,
++    tasksByDate: Map<LocalDate, List<Task>>,
++    today: LocalDate,
++    nowMinutes: Int,
++    onTaskToggle: (Task) -> Unit,
++    onTaskClick: (Int) -> Unit,
++    modifier: Modifier = Modifier,
++    hourHeight: Dp = HourlyHourHeight,
++    gutterWidth: Dp = HourlyGutterWidth,
++    selectedIndex: Int = 0,
++    progress: Float = if (days.size == 1) 0f else 1f,
++) {
++    val chipHeight = HourlyChipHeight
++    val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
++    val placementsByDate = remember(tasksByDate, days, chipDurationMinutes) {
++        days.associateWith { date ->
++            positionTimedTasks(tasksByDate[date].orEmpty(), chipDurationMinutes)
++                .associateBy { it.taskId }
++        }
++    }
++    val dayCount = days.size.coerceAtLeast(1)
++
++    Row(
++        modifier = modifier
++            .fillMaxWidth()
++            .height(hourHeight * GridHourCount + 16.dp),
++        verticalAlignment = Alignment.Top,
++    ) {
++        HourlyGutter(hourHeight = hourHeight, gutterWidth = gutterWidth)
++        days.forEachIndexed { index, date ->
++            HourlyDayColumn(
++                date = date,
++                tasks = tasksByDate[date].orEmpty(),
++                placements = placementsByDate[date].orEmpty(),
++                dayIndex = index,
++                dayCount = dayCount,
++                hourHeight = hourHeight,
++                chipHeight = chipHeight,
++                showNowLine = date == today,
++                nowMinutes = nowMinutes,
++                progress = progress,
++                onTaskToggle = onTaskToggle,
++                onTaskClick = onTaskClick,
++                modifier = Modifier
++                    // Weights are proportional, so 1/N per column splits evenly
++                    // and a 0f column simply disappears.
++                    .weight(columnFraction(index, selectedIndex, dayCount, progress).coerceAtLeast(0.0001f))
++                    .fillMaxHeight(),
++            )
++        }
++    }
++}
++
++/** The 24 hour labels. Always the same width: the columns start after it. */
++@Composable
++private fun HourlyGutter(
++    hourHeight: Dp,
++    gutterWidth: Dp,
++) {
++    Column(modifier = Modifier.width(gutterWidth)) {
++        repeat(GridHourCount) { hour ->
++            Box(
++                modifier = Modifier
++                    .fillMaxWidth()
++                    .height(hourHeight),
++            ) {
++                Text(
++                    text = hourLabel(hour),
++                    modifier = Modifier
++                        .align(Alignment.TopStart)
++                        .padding(start = 4.dp, top = 2.dp)
++                        .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
++                    style = MaterialTheme.typography.labelSmall,
++                    color = MaterialTheme.colorScheme.onSurfaceVariant,
++                    textAlign = TextAlign.End,
++                    maxLines = 1,
++                    overflow = TextOverflow.Clip,
++                )
++            }
++        }
++    }
++}
++
++/**
++ * One day: hour cards as the background, timed chips in lateral columns when
++ * they overlap, and the now line when this day is today.
++ *
++ * Nothing here branches on "day or week": the column only asks the geometry
++ * for its insets and corners at the current [progress].
++ */
++@Composable
++private fun HourlyDayColumn(
++    date: LocalDate,
++    tasks: List<Task>,
++    placements: Map<Int, PositionedTask>,
++    dayIndex: Int,
++    dayCount: Int,
++    hourHeight: Dp,
++    chipHeight: Dp,
++    showNowLine: Boolean,
++    nowMinutes: Int,
++    progress: Float,
++    onTaskToggle: (Task) -> Unit,
++    onTaskClick: (Int) -> Unit,
++    modifier: Modifier = Modifier,
++) {
++    BoxWithConstraints(modifier) {
++        val insets = hourCellInsets(progress)
++        val cardStart = insets.startDp.dp
++        val cardEnd = insets.endDp.dp
++        val cardVertical = insets.verticalDp.dp
++        val cardWidth = insets.cardWidthDp(maxWidth.value).dp
++        val chipGap = chipGapDp(progress).dp
++
++        Column(modifier = Modifier.fillMaxWidth()) {
++            repeat(GridHourCount) { hour ->
++                val corners = hourCellCorners(dayIndex, dayCount, hour, progress)
++                val shape = RoundedCornerShape(
++                    topStart = corners.topStartDp.dp,
++                    topEnd = corners.topEndDp.dp,
++                    bottomStart = corners.bottomStartDp.dp,
++                    bottomEnd = corners.bottomEndDp.dp,
++                )
++                Box(
++                    modifier = Modifier
++                        .fillMaxWidth()
++                        .height(hourHeight)
++                        .padding(
++                            start = cardStart,
++                            end = cardEnd,
++                            top = cardVertical,
++                            bottom = cardVertical,
++                        )
++                        .clip(shape)
++                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
++                )
++            }
++        }
++
++        if (showNowLine) {
++            val markerColor = MaterialTheme.colorScheme.onSurface
++            val nowOffset = hourHeight * (nowMinutes / 60f)
++            Box(
++                modifier = Modifier
++                    .align(Alignment.TopStart)
++                    .offset(x = cardStart, y = nowOffset)
++                    .width(cardWidth)
++                    .height(HourlyNowLineHeight)
++                    .background(markerColor)
++                    .zIndex(4f),
++            )
++            Box(
++                modifier = Modifier
++                    .align(Alignment.TopStart)
++                    .offset(
++                        x = cardStart - HourlyNowDotSize / 2,
++                        y = nowOffset + (HourlyNowLineHeight - HourlyNowDotSize) / 2f,
++                    )
++                    .size(HourlyNowDotSize)
++                    .background(markerColor, CircleShape)
++                    .zIndex(5f),
++            )
++        }
++
++        tasks.forEach { task ->
++            val placement = placements[task.id] ?: return@forEach
++            val columns = placement.columnCount.coerceAtLeast(1)
++            // Same edges as the hour card: the column gap stays, the inner inset does not.
++            val subWidth = if (columns == 1) {
++                cardWidth
++            } else {
++                ((cardWidth - chipGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
++            }
++            val chipX = cardStart + (subWidth + chipGap) * placement.column
++            HourChip(
++                task = task,
++                showTime = subWidth >= 140.dp,
++                showCheckbox = placement.columnCount <= 2 && subWidth >= 72.dp,
++                compact = subWidth < 96.dp,
++                textOverflow = TextOverflow.Clip,
++                contentDescription = hourChipDescription(task, date, includeTime = true),
++                onToggle = { onTaskToggle(task) },
++                onClick = { onTaskClick(task.id) },
++                modifier = Modifier
++                    .align(Alignment.TopStart)
++                    .offset(
++                        x = chipX,
++                        y = hourHeight * (placement.startMinutes / 60f) + cardVertical,
++                    )
++                    .width(subWidth.coerceAtLeast(1.dp))
++                    .height(chipHeight)
++                    .zIndex(2f),
++            )
++        }
++    }
++}
++
++/** Title, day, planned time and done state — the time is usually hidden in a narrow column. */
++@Composable
++internal fun hourChipDescription(task: Task, date: LocalDate, includeTime: Boolean): String {
++    val locale = LocalLocale.current.platformLocale
++    val day = date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
++    val planned = if (includeTime) {
++        task.dueTimeMinutes?.takeIf { it in 0..1439 }?.let { minutes ->
++            val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a"
++            val time = LocalTime.of(minutes / 60, minutes % 60)
++                .format(DateTimeFormatter.ofPattern(pattern))
++            stringResource(R.string.task_planned_time, time)
++        }
++    } else {
++        null
++    }
++    val done = if (task.isDone) stringResource(R.string.calendar_task_done) else null
++    return listOfNotNull(task.title, day, planned, done).joinToString(", ")
++}
+diff --git a/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/WeekGrid.kt b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/WeekGrid.kt
+index 76c0ca8..9827c5f 100644
+--- a/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/WeekGrid.kt
++++ b/feature/calendar/src/main/java/com/markel/flowstate/feature/calendar/components/hourly/WeekGrid.kt
+@@ -1,6 +1,5 @@
+ package com.markel.flowstate.feature.calendar.components.hourly
+ 
+-import android.text.format.DateFormat
+ import androidx.compose.animation.animateContentSize
+ import androidx.compose.animation.core.FastOutSlowInEasing
+ import androidx.compose.animation.core.animateFloatAsState
+@@ -9,7 +8,6 @@ import androidx.compose.animation.fadeIn
+ import androidx.compose.animation.fadeOut
+ import androidx.compose.animation.scaleIn
+ import androidx.compose.animation.scaleOut
+-import androidx.compose.foundation.background
+ import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.interaction.MutableInteractionSource
+ import androidx.compose.foundation.layout.Arrangement
+@@ -23,14 +21,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
+ import androidx.compose.foundation.layout.fillMaxSize
+ import androidx.compose.foundation.layout.fillMaxWidth
+ import androidx.compose.foundation.layout.height
+-import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.padding
+ import androidx.compose.foundation.layout.size
+ import androidx.compose.foundation.layout.width
+ import androidx.compose.foundation.lazy.LazyColumn
+ import androidx.compose.foundation.lazy.LazyListState
+-import androidx.compose.foundation.shape.CircleShape
+-import androidx.compose.foundation.shape.RoundedCornerShape
+ import androidx.compose.material3.Icon
+ import androidx.compose.material3.MaterialTheme
+ import androidx.compose.material3.Text
+@@ -44,12 +39,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
+ import androidx.compose.runtime.setValue
+ import androidx.compose.ui.Alignment
+ import androidx.compose.ui.Modifier
+-import androidx.compose.ui.draw.clip
+ import androidx.compose.ui.draw.clipToBounds
+ import androidx.compose.ui.graphics.graphicsLayer
+-import androidx.compose.ui.platform.LocalContext
+ import androidx.compose.ui.graphics.vector.ImageVector
+-import androidx.compose.ui.platform.LocalLocale
+ import androidx.compose.ui.res.stringResource
+ import androidx.compose.ui.res.vectorResource
+ import androidx.compose.ui.semantics.Role
+@@ -60,28 +52,14 @@ import androidx.compose.ui.text.style.TextAlign
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.Dp
+ import androidx.compose.ui.unit.dp
+-import androidx.compose.ui.zIndex
+ import com.markel.flowstate.core.domain.Task
+ import com.markel.flowstate.feature.calendar.R
+ import kotlinx.coroutines.delay
+ import java.time.DayOfWeek
+ import java.time.LocalDate
+ import java.time.LocalTime
+-import java.time.format.DateTimeFormatter
+ import kotlin.time.Duration.Companion.milliseconds
+ 
+-/**
+- * Gap between day columns. Split evenly on each side of a column so the
+- * card center stays on the calendar day's center.
+- */
+-private val WeekColumnGap = 3.dp
+-
+-/** Independent cards. 8 dp matches the chip corner and the day grid's inner radius. */
+-private val WeekCellRadius = 8.dp
+-
+-/** Matches the day grid's cell inset so the hour rhythm doesn't jump. */
+-private val WeekCellVerticalInset = 2.dp
+-
+ /** Shorter than a timed chip: the strip should not compete with the timeline. */
+ private val UntimedLaneHeight = 26.dp
+ private val UntimedLaneGap = 3.dp
+@@ -95,6 +73,11 @@ private const val CollapsedUntimedLimit = 2
+  * The weekday row and the calendar are inset by [HourlyGutterWidth] from
+  * [com.markel.flowstate.feature.calendar.components.CalendarContent] so
+  * these seven columns line up with that row.
++ *
++ * The scrollable list has two items: the untimed strip and the timeline. The
++ * timeline itself is [HourlyGrid] with the seven days of the week and
++ * `progress = 1f` — this function only owns what is week-specific (which days
++ * the week has) and the strip that sits above the grid.
+  */
+ @Composable
+ fun WeekGrid(
+@@ -112,14 +95,6 @@ fun WeekGrid(
+     val week = remember(selectedDate, firstDayOfWeek) {
+         weekDates(selectedDate, firstDayOfWeek)
+     }
+-    val chipHeight = HourlyChipHeight
+-    val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
+-    val placementsByDate = remember(tasksByDate, week, chipDurationMinutes) {
+-        week.associateWith { date ->
+-            positionTimedTasks(tasksByDate[date].orEmpty(), chipDurationMinutes)
+-                .associateBy { it.taskId }
+-        }
+-    }
+     var untimedExpanded by rememberSaveable(week.first()) { mutableStateOf(false) }
+     val canExpandUntimed = remember(tasksByDate, week) {
+         weekHasUntimedOverflow(tasksByDate, week, CollapsedUntimedLimit)
+@@ -154,17 +129,16 @@ fun WeekGrid(
+             )
+         }
+         item(key = HourlyTimelineItemKey) {
+-            WeekTimeline(
+-                week = week,
++            HourlyGrid(
++                days = week,
+                 tasksByDate = tasksByDate,
+-                placementsByDate = placementsByDate,
+-                hourHeight = hourHeight,
+-                gutterWidth = gutterWidth,
+-                chipHeight = chipHeight,
+                 today = today,
+                 nowMinutes = nowMinutes,
+                 onTaskToggle = onTaskToggle,
+                 onTaskClick = onTaskClick,
++                hourHeight = hourHeight,
++                gutterWidth = gutterWidth,
++                progress = 1f,
+             )
+         }
+     }
+@@ -269,13 +243,13 @@ private fun WeekUntimedColumn(
+     modifier: Modifier = Modifier,
+ ) {
+     BoxWithConstraints(modifier) {
+-        val cardWidth = maxWidth - WeekColumnGap
++        val cardWidth = maxWidth - HourColumnGapDp.dp
+         val compact = cardWidth < 96.dp
+         val showCheckbox = cardWidth >= 72.dp
+         Column(
+             modifier = Modifier
+                 .fillMaxWidth()
+-                .padding(horizontal = WeekColumnGap / 2),
++                .padding(horizontal = (HourColumnGapDp / 2f).dp),
+             verticalArrangement = Arrangement.spacedBy(UntimedLaneGap),
+         ) {
+             packed.visible.forEach { task ->
+@@ -286,7 +260,7 @@ private fun WeekUntimedColumn(
+                     compact = compact,
+                     dense = true,
+                     textOverflow = TextOverflow.Clip,
+-                    contentDescription = weekChipDescription(task, date, includeTime = false),
++                    contentDescription = hourChipDescription(task, date, includeTime = false),
+                     onToggle = { onTaskToggle(task) },
+                     onClick = { onTaskClick(task.id) },
+                     modifier = Modifier
+@@ -350,189 +324,3 @@ private fun UntimedOverflowLabel(
+         overflow = TextOverflow.Clip,
+     )
+ }
+-
+-@Composable
+-private fun WeekTimeline(
+-    week: List<LocalDate>,
+-    tasksByDate: Map<LocalDate, List<Task>>,
+-    placementsByDate: Map<LocalDate, Map<Int, PositionedTask>>,
+-    hourHeight: Dp,
+-    gutterWidth: Dp,
+-    chipHeight: Dp,
+-    today: LocalDate,
+-    nowMinutes: Int,
+-    onTaskToggle: (Task) -> Unit,
+-    onTaskClick: (Int) -> Unit,
+-) {
+-    Row(
+-        modifier = Modifier
+-            .fillMaxWidth()
+-            .height(hourHeight * 24 + 16.dp),
+-        verticalAlignment = Alignment.Top,
+-    ) {
+-        Column(modifier = Modifier.width(gutterWidth)) {
+-            repeat(24) { hour ->
+-                Box(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .height(hourHeight),
+-                ) {
+-                    Text(
+-                        text = hourLabel(hour),
+-                        modifier = Modifier
+-                            .align(Alignment.TopStart)
+-                            .padding(start = 4.dp, top = 2.dp)
+-                            .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
+-                        style = MaterialTheme.typography.labelSmall,
+-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+-                        textAlign = TextAlign.End,
+-                        maxLines = 1,
+-                        overflow = TextOverflow.Clip,
+-                    )
+-                }
+-            }
+-        }
+-        week.forEachIndexed { index, date ->
+-            WeekDayColumn(
+-                date = date,
+-                isFirstDay = index == 0,
+-                isLastDay = index == week.lastIndex,
+-                tasks = tasksByDate[date].orEmpty(),
+-                placements = placementsByDate[date].orEmpty(),
+-                hourHeight = hourHeight,
+-                chipHeight = chipHeight,
+-                showNowLine = date == today,
+-                nowMinutes = nowMinutes,
+-                onTaskToggle = onTaskToggle,
+-                onTaskClick = onTaskClick,
+-                modifier = Modifier
+-                    .weight(1f)
+-                    .fillMaxHeight(),
+-            )
+-        }
+-    }
+-}
+-
+-/**
+- * One day of the week: hour cards as the background, timed chips in lateral
+- * columns when they overlap, and the now line when this day is today.
+- */
+-@Composable
+-private fun WeekDayColumn(
+-    date: LocalDate,
+-    tasks: List<Task>,
+-    isFirstDay: Boolean,
+-    isLastDay: Boolean,
+-    placements: Map<Int, PositionedTask>,
+-    hourHeight: Dp,
+-    chipHeight: Dp,
+-    showNowLine: Boolean,
+-    nowMinutes: Int,
+-    onTaskToggle: (Task) -> Unit,
+-    onTaskClick: (Int) -> Unit,
+-    modifier: Modifier = Modifier,
+-) {
+-    BoxWithConstraints(modifier) {
+-        val cardWidth = (maxWidth - WeekColumnGap).coerceAtLeast(0.dp)
+-        val subGap = 1.dp
+-
+-        Column(modifier = Modifier.fillMaxWidth()) {
+-            repeat(24) { hour ->
+-                val outerRadius = 12.dp
+-                val shape = RoundedCornerShape(
+-                    topStart = if (hour == 0 && isFirstDay) outerRadius else WeekCellRadius,
+-                    topEnd = if (hour == 0 && isLastDay) outerRadius else WeekCellRadius,
+-                    bottomStart = if (hour == 23 && isFirstDay) outerRadius else WeekCellRadius,
+-                    bottomEnd = if (hour == 23 && isLastDay) outerRadius else WeekCellRadius,
+-                )
+-                Box(
+-                    modifier = Modifier
+-                        .fillMaxWidth()
+-                        .height(hourHeight)
+-                        .padding(
+-                            horizontal = WeekColumnGap / 2,
+-                            vertical = WeekCellVerticalInset,
+-                        )
+-                        .clip(shape)
+-                        .background(MaterialTheme.colorScheme.surfaceContainerLow),
+-                )
+-            }
+-        }
+-
+-        if (showNowLine) {
+-            val markerColor = MaterialTheme.colorScheme.onSurface
+-            val nowOffset = hourHeight * (nowMinutes / 60f)
+-            val lineX = WeekColumnGap / 2
+-            Box(
+-                modifier = Modifier
+-                    .align(Alignment.TopStart)
+-                    .offset(x = lineX, y = nowOffset)
+-                    .width(cardWidth)
+-                    .height(HourlyNowLineHeight)
+-                    .background(markerColor)
+-                    .zIndex(4f),
+-            )
+-            Box(
+-                modifier = Modifier
+-                    .align(Alignment.TopStart)
+-                    .offset(
+-                        x = lineX - HourlyNowDotSize / 2,
+-                        y = nowOffset + (HourlyNowLineHeight - HourlyNowDotSize) / 2f,
+-                    )
+-                    .size(HourlyNowDotSize)
+-                    .background(markerColor, CircleShape)
+-                    .zIndex(5f),
+-            )
+-        }
+-
+-        tasks.forEach { task ->
+-            val placement = placements[task.id] ?: return@forEach
+-            val columns = placement.columnCount.coerceAtLeast(1)
+-            // Same edges as the hour card: the column gap stays, the inner inset does not.
+-            val subWidth = if (columns == 1) {
+-                cardWidth
+-            } else {
+-                ((cardWidth - subGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
+-            }
+-            val chipX = WeekColumnGap / 2 + (subWidth + subGap) * placement.column
+-            HourChip(
+-                task = task,
+-                showTime = subWidth >= 140.dp,
+-                showCheckbox = placement.columnCount <= 2 && subWidth >= 72.dp,
+-                compact = subWidth < 96.dp,
+-                textOverflow = TextOverflow.Clip,
+-                contentDescription = weekChipDescription(task, date, includeTime = true),
+-                onToggle = { onTaskToggle(task) },
+-                onClick = { onTaskClick(task.id) },
+-                modifier = Modifier
+-                    .align(Alignment.TopStart)
+-                    .offset(
+-                        x = chipX,
+-                        y = hourHeight * (placement.startMinutes / 60f) + WeekCellVerticalInset,
+-                    )
+-                    .width(subWidth.coerceAtLeast(1.dp))
+-                    .height(chipHeight)
+-                    .zIndex(2f),
+-            )
+-        }
+-    }
+-}
+-
+-/** Title, day, planned time and done state — the time is usually hidden in a narrow column. */
+-@Composable
+-private fun weekChipDescription(task: Task, date: LocalDate, includeTime: Boolean): String {
+-    val locale = LocalLocale.current.platformLocale
+-    val day = date.format(DateTimeFormatter.ofPattern("EEE d MMM", locale))
+-    val planned = if (includeTime) {
+-        task.dueTimeMinutes?.takeIf { it in 0..1439 }?.let { minutes ->
+-            val pattern = if (DateFormat.is24HourFormat(LocalContext.current)) "HH:mm" else "h:mm a"
+-            val time = LocalTime.of(minutes / 60, minutes % 60)
+-                .format(DateTimeFormatter.ofPattern(pattern))
+-            stringResource(R.string.task_planned_time, time)
+-        }
+-    } else {
+-        null
+-    }
+-    val done = if (task.isDone) stringResource(R.string.calendar_task_done) else null
+-    return listOfNotNull(task.title, day, planned, done).joinToString(", ")
+-}
+diff --git a/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyAnchorTest.kt b/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyAnchorTest.kt
+index 17dd947..fddf9bb 100644
+--- a/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyAnchorTest.kt
++++ b/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyAnchorTest.kt
+@@ -65,7 +65,7 @@ class HourlyAnchorTest {
+         val tasks = mapOf(other to listOf(task(1, 9 * 60), task(2, 11 * 60)))
+ 
+         assertEquals(
+-            9 * 60 - 45,
++            9 * 60 - 60,
+             initialHourlyAnchorMinutes(
+                 days = listOf(other),
+                 today = day,
+@@ -112,6 +112,11 @@ class HourlyAnchorTest {
+         val other = day.plusDays(1)
+         val tasks = mapOf(other to listOf(task(1, 23 * 60 + 55)))
+ 
++        // The app leads by 60 minutes, which can no longer overshoot 23:00:
++        // the latest possible first task is 23:59, and 1439 - 60 is 1379, below
++        // MaxHourlyAnchorMinute (1380). The clamp still has to exist for
++        // callers that lead less, so this test drives it with a short lead
++        // instead of loosening the clamp in the app.
+         assertEquals(
+             MaxHourlyAnchorMinute,
+             initialHourlyAnchorMinutes(
+@@ -119,6 +124,7 @@ class HourlyAnchorTest {
+                 today = day,
+                 nowMinutes = 0,
+                 tasksByDate = tasks,
++                taskLeadMinutes = 30,
+             ),
+         )
+     }
+diff --git a/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometryTest.kt b/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometryTest.kt
+new file mode 100644
+index 0000000..4623ddc
+--- /dev/null
++++ b/feature/calendar/src/test/java/com/markel/flowstate/feature/calendar/components/hourly/HourlyGeometryTest.kt
+@@ -0,0 +1,125 @@
++package com.markel.flowstate.feature.calendar.components.hourly
++
++import org.junit.Assert.assertEquals
++import org.junit.Test
++
++class HourlyGeometryTest {
++
++    // --- column widths ----------------------------------------------------
++
++    @Test
++    fun `a single day takes the whole width`() {
++        assertEquals(1f, columnFraction(0, 0, dayCount = 1, progress = 0f), 0f)
++        assertEquals(1f, columnFraction(0, 0, dayCount = 1, progress = 1f), 0f)
++    }
++
++    @Test
++    fun `a week splits the width evenly`() {
++        val fractions = (0..6).map { columnFraction(it, 0, dayCount = 7, progress = 1f) }
++        fractions.forEach { assertEquals(1f / 7f, it, 1e-6f) }
++    }
++
++    @Test
++    fun `the day layout hides every column but the selected one`() {
++        val fractions = (0..6).map { columnFraction(it, selectedIndex = 3, dayCount = 7, progress = 0f) }
++        assertEquals(1f, fractions[3], 0f)
++        assertEquals(0f, fractions.filterIndexed { index, _ -> index != 3 }.sum(), 0f)
++    }
++
++    @Test
++    fun `half way the selected day keeps the day column`() {
++        // lerp(1, 1/7, 0.5) and lerp(0, 1/7, 0.5): the sum is still 1, so the
++        // row stays full while the morph runs.
++        assertEquals((1f + 1f / 7f) / 2f, columnFraction(3, 3, dayCount = 7, progress = 0.5f), 1e-6f)
++        assertEquals(1f / 14f, columnFraction(0, 3, dayCount = 7, progress = 0.5f), 1e-6f)
++    }
++
++    @Test
++    fun `progress outside zero and one is clamped`() {
++        assertEquals(1f / 7f, columnFraction(0, 0, dayCount = 7, progress = 5f), 1e-6f)
++        assertEquals(1f, columnFraction(0, 0, dayCount = 1, progress = -3f), 1e-6f)
++    }
++
++    // --- card insets ------------------------------------------------------
++
++    @Test
++    fun `week cards keep half the column gap on each side`() {
++        val insets = hourCellInsets(progress = 1f)
++        assertEquals(1.5f, insets.startDp, 1e-6f)
++        assertEquals(1.5f, insets.endDp, 1e-6f)
++        assertEquals(2f, insets.verticalDp, 0f)
++        assertEquals(97f, insets.cardWidthDp(100f), 1e-4f)
++    }
++
++    @Test
++    fun `day cards are inset four dp on both sides`() {
++        val insets = hourCellInsets(progress = 0f)
++        assertEquals(4f, insets.startDp, 1e-6f)
++        assertEquals(4f, insets.endDp, 1e-6f)
++        assertEquals(2f, insets.verticalDp, 0f)
++        assertEquals(92f, insets.cardWidthDp(100f), 1e-4f)
++    }
++
++    @Test
++    fun `the vertical inset never changes, so the hour rhythm holds`() {
++        listOf(0f, 0.25f, 0.5f, 1f).forEach { progress ->
++            assertEquals(HourCellVerticalInsetDp, hourCellInsets(progress).verticalDp, 0f)
++        }
++    }
++
++    // --- corners ----------------------------------------------------------
++
++    @Test
++    fun `the day layout is rounded on the left and square on the right`() {
++        val middle = hourCellCorners(dayIndex = 0, dayCount = 1, hour = 12, progress = 0f)
++        assertEquals(8f, middle.topStartDp, 1e-6f)
++        assertEquals(8f, middle.bottomStartDp, 1e-6f)
++        assertEquals(0f, middle.topEndDp, 1e-6f)
++        assertEquals(0f, middle.bottomEndDp, 1e-6f)
++
++        val first = hourCellCorners(dayIndex = 0, dayCount = 1, hour = 0, progress = 0f)
++        assertEquals(12f, first.topStartDp, 1e-6f)
++        assertEquals(8f, first.bottomStartDp, 1e-6f)
++    }
++
++    @Test
++    fun `week cards are independent and the block has big outer corners`() {
++        val middle = hourCellCorners(dayIndex = 3, dayCount = 7, hour = 12, progress = 1f)
++        assertEquals(8f, middle.topStartDp, 1e-6f)
++        assertEquals(8f, middle.topEndDp, 1e-6f)
++        assertEquals(8f, middle.bottomStartDp, 1e-6f)
++        assertEquals(8f, middle.bottomEndDp, 1e-6f)
++
++        val firstDayTop = hourCellCorners(dayIndex = 0, dayCount = 7, hour = 0, progress = 1f)
++        assertEquals(12f, firstDayTop.topStartDp, 1e-6f)
++        assertEquals(8f, firstDayTop.topEndDp, 1e-6f)
++
++        val lastDayBottom = hourCellCorners(dayIndex = 6, dayCount = 7, hour = 23, progress = 1f)
++        assertEquals(8f, lastDayBottom.bottomStartDp, 1e-6f)
++        assertEquals(12f, lastDayBottom.bottomEndDp, 1e-6f)
++    }
++
++    @Test
++    fun `a one day week gets the outer radius on both sides`() {
++        val top = hourCellCorners(dayIndex = 0, dayCount = 1, hour = 0, progress = 1f)
++        assertEquals(12f, top.topStartDp, 1e-6f)
++        assertEquals(12f, top.topEndDp, 1e-6f)
++    }
++
++    @Test
++    fun `half way the corners sit between the two layouts`() {
++        val corners = hourCellCorners(dayIndex = 0, dayCount = 7, hour = 0, progress = 0.5f)
++        // day 12/0 -> week 12/8, so the right corner is already half open.
++        assertEquals(12f, corners.topStartDp, 1e-6f)
++        assertEquals(4f, corners.topEndDp, 1e-6f)
++    }
++
++    // --- chips ------------------------------------------------------------
++
++    @Test
++    fun `overlapping chips pack tighter in the week`() {
++        assertEquals(3f, chipGapDp(progress = 0f), 1e-6f)
++        assertEquals(1f, chipGapDp(progress = 1f), 1e-6f)
++        assertEquals(2f, chipGapDp(progress = 0.5f), 1e-6f)
++    }
++}
+-- 
+2.47.3
+

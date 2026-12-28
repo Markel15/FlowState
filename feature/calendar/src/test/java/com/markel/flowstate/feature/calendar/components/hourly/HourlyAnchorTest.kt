@@ -65,7 +65,7 @@ class HourlyAnchorTest {
         val tasks = mapOf(other to listOf(task(1, 9 * 60), task(2, 11 * 60)))
 
         assertEquals(
-            9 * 60 - 45,
+            9 * 60 - 60,
             initialHourlyAnchorMinutes(
                 days = listOf(other),
                 today = day,
@@ -112,6 +112,11 @@ class HourlyAnchorTest {
         val other = day.plusDays(1)
         val tasks = mapOf(other to listOf(task(1, 23 * 60 + 55)))
 
+        // The app leads by 60 minutes, which can no longer overshoot 23:00:
+        // the latest possible first task is 23:59, and 1439 - 60 is 1379, below
+        // MaxHourlyAnchorMinute (1380). The clamp still has to exist for
+        // callers that lead less, so this test drives it with a short lead
+        // instead of loosening the clamp in the app.
         assertEquals(
             MaxHourlyAnchorMinute,
             initialHourlyAnchorMinutes(
@@ -119,6 +124,7 @@ class HourlyAnchorTest {
                 today = day,
                 nowMinutes = 0,
                 tasksByDate = tasks,
+                taskLeadMinutes = 30,
             ),
         )
     }
