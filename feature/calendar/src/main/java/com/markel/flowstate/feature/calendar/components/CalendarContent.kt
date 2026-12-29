@@ -1,8 +1,14 @@
 package com.markel.flowstate.feature.calendar.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -305,29 +311,59 @@ fun CalendarContent(
             modifier = Modifier.padding(start = weekGutter),
         )
 
-        // Change the content below the collapsible calendar based on the view
-        when (agendaViewMode) {
-            CalendarAgendaViewMode.LIST -> DailyTasksSection(
-                startDate = selectedDate,
-                tasksByDate = tasksByDate,
-                listState = listState,
-                today = today,
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick
-            )
-
-            // Day and week are the same component so switching between them does not swap composables.
-            CalendarAgendaViewMode.DAY, CalendarAgendaViewMode.WEEK -> HourlyAgenda(
-                week = hourlyWeek,
-                selectedIndex = hourlySelectedIndex,
-                progress = hourlyProgress.value,
-                tasksByDate = tasksByDate,
-                listState = hourlyListState,
-                today = today,
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick,
-                modifier = Modifier.padding(top = 8.dp),
-            )
+        /*
+         * The agenda and the hourly views are two readings of the same day, so
+         * the change between them is a crossfade in place.
+         */
+        AnimatedContent(
+            targetState = agendaViewMode == CalendarAgendaViewMode.LIST,
+            transitionSpec = {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = AgendaFadeInMillis,
+                        delayMillis = AgendaFadeOutMillis,
+                        easing = LinearOutSlowInEasing,
+                    ),
+                ) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = AgendaFadeOutMillis,
+                        easing = FastOutLinearInEasing,
+                    ),
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "agendaMode",
+        ) { isAgenda ->
+            if (isAgenda) {
+                DailyTasksSection(
+                    startDate = selectedDate,
+                    tasksByDate = tasksByDate,
+                    listState = listState,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
+            } else {
+                // Day and week are the same component so switching between them does not swap composables.
+                HourlyAgenda(
+                    week = hourlyWeek,
+                    selectedIndex = hourlySelectedIndex,
+                    progress = hourlyProgress.value,
+                    tasksByDate = tasksByDate,
+                    listState = hourlyListState,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
         }
     }
 }
+
+/**
+ * The agenda leaves in [AgendaFadeOutMillis] and only then the hourly view
+ * arrives: the two are never half visible at once.
+ */
+private const val AgendaFadeOutMillis = 90
+private const val AgendaFadeInMillis = 210
