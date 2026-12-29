@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
@@ -211,34 +212,38 @@ private fun HourlyDayColumn(
             )
         }
 
-        tasks.forEach { task ->
-            val placement = placements[task.id] ?: return@forEach
-            val columns = placement.columnCount.coerceAtLeast(1)
-            val subWidth = if (columns == 1) {
-                slotWidth
-            } else {
-                ((slotWidth - chipGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
+        // Chips stay inside the column: while the morph runs a column can be
+        // narrower than the chip's own inset, and an unclipped chip would draw
+        // over the gap between columns.
+        Box(Modifier.matchParentSize().clipToBounds().zIndex(2f)) {
+            tasks.forEach { task ->
+                val placement = placements[task.id] ?: return@forEach
+                val columns = placement.columnCount.coerceAtLeast(1)
+                val subWidth = if (columns == 1) {
+                    slotWidth
+                } else {
+                    ((slotWidth - chipGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
+                }
+                val chipX = slotStart + (subWidth + chipGap) * placement.column
+                HourChip(
+                    task = task,
+                    showTime = subWidth >= 140.dp,
+                    showCheckbox = placement.columnCount <= 2 && subWidth >= 72.dp,
+                    compact = subWidth < 96.dp,
+                    textOverflow = TextOverflow.Clip,
+                    contentDescription = hourChipDescription(task, date, includeTime = true),
+                    onToggle = { onTaskToggle(task) },
+                    onClick = { onTaskClick(task.id) },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset(
+                            x = chipX,
+                            y = hourHeight * (placement.startMinutes / 60f) + cardVertical,
+                        )
+                        .width(subWidth.coerceAtLeast(1.dp))
+                        .height(chipHeight),
+                )
             }
-            val chipX = slotStart + (subWidth + chipGap) * placement.column
-            HourChip(
-                task = task,
-                showTime = subWidth >= 140.dp,
-                showCheckbox = placement.columnCount <= 2 && subWidth >= 72.dp,
-                compact = subWidth < 96.dp,
-                textOverflow = TextOverflow.Clip,
-                contentDescription = hourChipDescription(task, date, includeTime = true),
-                onToggle = { onTaskToggle(task) },
-                onClick = { onTaskClick(task.id) },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(
-                        x = chipX,
-                        y = hourHeight * (placement.startMinutes / 60f) + cardVertical,
-                    )
-                    .width(subWidth.coerceAtLeast(1.dp))
-                    .height(chipHeight)
-                    .zIndex(2f),
-            )
         }
     }
 }

@@ -70,6 +70,7 @@ private val CompactLaneWidth = 96.dp
 @Composable
 internal fun UntimedStrip(
     days: List<LocalDate>,
+    selectedIndex: Int,
     packedByDate: Map<LocalDate, UntimedColumn>,
     gutterWidth: Dp,
     showChevron: Boolean,
@@ -117,7 +118,10 @@ internal fun UntimedStrip(
                     onTaskToggle = onTaskToggle,
                     onTaskClick = onTaskClick,
                     modifier = Modifier
-                        .weight(columnFraction(index, 0, dayCount, progress).coerceAtLeast(0.0001f)),
+                        .weight(
+                            columnFraction(index, selectedIndex, dayCount, progress)
+                                .coerceAtLeast(0.0001f),
+                        ),
                 )
             }
         }

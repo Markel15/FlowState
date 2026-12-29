@@ -96,6 +96,32 @@ internal fun positionTimedTasks(
 }
 
 /**
+ * Columns the hourly grid has to draw.
+ *
+ * Resting on the day layout only the selected day exists.
+ * The whole week is only needed while the morph between the two layouts is in
+ * flight, which is the one moment those six columns have width.
+ */
+internal data class HourlyColumns(
+    val days: List<LocalDate>,
+    val selectedIndex: Int,
+)
+
+internal fun hourlyColumns(
+    week: List<LocalDate>,
+    selectedIndex: Int,
+    progress: Float,
+): HourlyColumns {
+    if (week.isEmpty()) return HourlyColumns(emptyList(), 0)
+    val selected = selectedIndex.coerceIn(0, week.lastIndex)
+    return if (progress <= 0f) {
+        HourlyColumns(listOf(week[selected]), 0)
+    } else {
+        HourlyColumns(week, selected)
+    }
+}
+
+/**
  * The seven dates of the week that contains [date], starting on
  * [firstDayOfWeek]. Same alignment the collapsible calendar uses
  * (`previousOrSame`), so the grid columns and the week strip name the

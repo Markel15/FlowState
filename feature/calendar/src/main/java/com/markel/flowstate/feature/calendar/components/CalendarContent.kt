@@ -1,5 +1,8 @@
 package com.markel.flowstate.feature.calendar.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +37,7 @@ import com.markel.flowstate.feature.calendar.components.calendarview.collapsible
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyAgenda
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyGutterWidth
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyHourHeight
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyMorphMillis
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyTimelineItemIndex
 import com.markel.flowstate.feature.calendar.components.hourly.initialHourlyAnchorMinutes
 import com.markel.flowstate.feature.calendar.components.hourly.weekDates
@@ -173,19 +177,23 @@ fun CalendarContent(
         }
     }
 
-    // Week grid columns start after the time gutter.
-    val weekGutter = if (agendaViewMode == CalendarAgendaViewMode.WEEK) {
-        HourlyGutterWidth
-    } else {
-        0.dp
+    // The morph between the day and the week layout
+    val weekLayout = agendaViewMode == CalendarAgendaViewMode.WEEK
+    val hourlyProgress = remember { Animatable(if (weekLayout) 1f else 0f) }
+    LaunchedEffect(weekLayout) {
+        hourlyProgress.animateTo(
+            targetValue = if (weekLayout) 1f else 0f,
+            animationSpec = tween(durationMillis = HourlyMorphMillis, easing = FastOutSlowInEasing)
+        )
     }
-    // Which days the hourly agenda draws: the selected one, or its whole week.
-    val hourlyDays = remember(agendaViewMode, selectedDate, firstDayOfWeek) {
-        when (agendaViewMode) {
-            CalendarAgendaViewMode.WEEK -> weekDates(selectedDate, firstDayOfWeek)
-            CalendarAgendaViewMode.DAY, CalendarAgendaViewMode.LIST -> listOf(selectedDate)
-        }
+    // Week grid columns start after the time gutter; at 0f the calendar is full width.
+    val weekGutter = HourlyGutterWidth * hourlyProgress.value
+
+    // The week the hourly agenda draws, and where the selected day sits in it.
+    val hourlyWeek = remember(selectedDate, firstDayOfWeek) {
+        weekDates(selectedDate, firstDayOfWeek)
     }
+    val hourlySelectedIndex = hourlyWeek.indexOf(selectedDate)
 
     /*
      * Initial placement of the hourly scroll.
@@ -294,7 +302,7 @@ fun CalendarContent(
             onDateSelected = handleDateSelected,
             monthDayMemory = monthDayMemory,
             weekDayMemory = weekDayMemory,
-            modifier = if (weekGutter > 0.dp) Modifier.padding(start = weekGutter) else Modifier,
+            modifier = Modifier.padding(start = weekGutter),
         )
 
         // Change the content below the collapsible calendar based on the view
@@ -310,7 +318,9 @@ fun CalendarContent(
 
             // Day and week are the same component so switching between them does not swap composables.
             CalendarAgendaViewMode.DAY, CalendarAgendaViewMode.WEEK -> HourlyAgenda(
-                days = hourlyDays,
+                week = hourlyWeek,
+                selectedIndex = hourlySelectedIndex,
+                progress = hourlyProgress.value,
                 tasksByDate = tasksByDate,
                 listState = hourlyListState,
                 today = today,

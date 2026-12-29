@@ -1,5 +1,8 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,8 +24,12 @@ import java.time.LocalDate
 import java.time.LocalTime
 import kotlin.time.Duration.Companion.milliseconds
 
+/** How long the day ⇄ week morph takes. */
+internal const val HourlyMorphMillis = 320
+
 /**
- * The hourly agenda: one day or the seven of a week.
+ * The hourly agenda: one day or the seven of a week, and the morph between the
+ * two.
  *
  * Two items: the untimed strip and the timeline. The timeline is [HourlyGrid];
  * the strip is [UntimedStrip]. Both take the same `days` and the same
@@ -30,7 +37,9 @@ import kotlin.time.Duration.Companion.milliseconds
  */
 @Composable
 fun HourlyAgenda(
-    days: List<LocalDate>,
+    week: List<LocalDate>,
+    selectedIndex: Int,
+    progress: Float,
     tasksByDate: Map<LocalDate, List<Task>>,
     listState: LazyListState,
     today: LocalDate,
@@ -39,15 +48,20 @@ fun HourlyAgenda(
     modifier: Modifier = Modifier,
     hourHeight: Dp = HourlyHourHeight,
     gutterWidth: Dp = HourlyGutterWidth,
-    progress: Float = if (days.size == 1) 0f else 1f,
 ) {
-    var untimedExpanded by rememberSaveable(days.firstOrNull()) { mutableStateOf(false) }
-    val canExpandUntimed = remember(tasksByDate, days) {
-        weekHasUntimedOverflow(tasksByDate, days, CollapsedUntimedLimit)
+    // The week is only needed while the morph runs; resting on the day layout
+    // the other six columns would be width zero with everything composed.
+    val columns = hourlyColumns(week, selectedIndex, progress)
+
+    var untimedExpanded by rememberSaveable(week.firstOrNull()) { mutableStateOf(false) }
+    val canExpandUntimed = remember(tasksByDate, columns.days) {
+        weekHasUntimedOverflow(tasksByDate, columns.days, CollapsedUntimedLimit)
     }
     val untimedLimit = if (untimedExpanded) Int.MAX_VALUE else CollapsedUntimedLimit
-    val packedByDate = remember(tasksByDate, days, untimedLimit) {
-        days.associateWith { date -> packUntimedColumn(tasksByDate[date].orEmpty(), untimedLimit) }
+    val packedByDate = remember(tasksByDate, columns.days, untimedLimit) {
+        columns.days.associateWith { date ->
+            packUntimedColumn(tasksByDate[date].orEmpty(), untimedLimit)
+        }
     }
     var nowMinutes by remember { mutableIntStateOf(LocalTime.now().toSecondOfDay() / 60) }
     LaunchedEffect(Unit) {
@@ -64,7 +78,8 @@ fun HourlyAgenda(
     ) {
         item(key = HourlyUntimedItemKey) {
             UntimedStrip(
-                days = days,
+                days = columns.days,
+                selectedIndex = columns.selectedIndex,
                 packedByDate = packedByDate,
                 gutterWidth = gutterWidth,
                 showChevron = canExpandUntimed,
@@ -77,7 +92,7 @@ fun HourlyAgenda(
         }
         item(key = HourlyTimelineItemKey) {
             HourlyGrid(
-                days = days,
+                days = columns.days,
                 tasksByDate = tasksByDate,
                 today = today,
                 nowMinutes = nowMinutes,
@@ -85,6 +100,7 @@ fun HourlyAgenda(
                 onTaskClick = onTaskClick,
                 hourHeight = hourHeight,
                 gutterWidth = gutterWidth,
+                selectedIndex = columns.selectedIndex,
                 progress = progress,
             )
         }
