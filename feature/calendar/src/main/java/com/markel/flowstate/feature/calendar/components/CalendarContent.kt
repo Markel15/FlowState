@@ -180,9 +180,6 @@ fun CalendarContent(
     } else {
         0.dp
     }
-    // One-shot so a caller can land the day grid on its untimed tasks.
-    var revealDayUntimed by remember { mutableStateOf(false) }
-
     /*
      * Initial placement of the hourly scroll.
      */
@@ -311,8 +308,6 @@ fun CalendarContent(
                 today = today,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
-                revealUntimed = revealDayUntimed,
-                onRevealUntimedConsumed = { revealDayUntimed = false },
                 modifier = Modifier.padding(top = 8.dp),
             )
 

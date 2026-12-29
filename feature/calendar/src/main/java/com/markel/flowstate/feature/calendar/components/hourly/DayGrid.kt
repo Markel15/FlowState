@@ -1,24 +1,16 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,12 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.markel.flowstate.core.domain.Task
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -47,11 +35,6 @@ import kotlin.time.Duration.Companion.milliseconds
  * same header, same CollapsibleCalendar, and same `listState` as the
  * agenda, so switching List ↔ Day only swaps this body (no flickering)
  * and scroll-driven collapsing behaves identically.
- *
- * Final behavior: lateral columns for overlapping tasks
- * ([positionTimedTasks]), checkbox hidden when a cluster has more than
- * two columns, time at the end of the chip (hidden when the chip is
- * narrow).
  */
 @Composable
 fun DayGrid(
@@ -64,20 +47,11 @@ fun DayGrid(
     modifier: Modifier = Modifier,
     hourHeight: Dp = HourlyHourHeight,
     gutterWidth: Dp = HourlyGutterWidth,
-    revealUntimed: Boolean = false,
-    onRevealUntimedConsumed: () -> Unit = {},
 ) {
     val untimed = tasks.filter { it.dueTimeMinutes == null }
-    val timed = tasks.filter { it.dueTimeMinutes != null }
+    val tasksByDate = remember(tasks, selectedDate) { mapOf(selectedDate to tasks) }
 
-    // Chip height is fixed; expressed in minutes it becomes the overlap
-    // estimate consumed by the pure layout function.
-    val chipHeight = HourlyChipHeight
-    val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
-    val placements = positionTimedTasks(timed, chipDurationMinutes)
-        .associateBy { it.taskId }
-
-    // Clock for the now line + the initial scroll (ticks once a minute).
+    // Clock for the now line (ticks once a minute).
     var nowMinutes by remember { mutableIntStateOf(LocalTime.now().toSecondOfDay() / 60) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -89,6 +63,7 @@ fun DayGrid(
     LazyColumn(
         state = listState,
         modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 96.dp),
     ) {
         item(key = HourlyUntimedItemKey) {
             if (untimed.isNotEmpty()) {
@@ -101,16 +76,16 @@ fun DayGrid(
             }
         }
         item(key = HourlyTimelineItemKey) {
-            DayTimeline(
-                timed = timed,
-                placements = placements,
-                hourHeight = hourHeight,
-                gutterWidth = gutterWidth,
-                chipHeight = chipHeight,
-                showNowLine = selectedDate == today,
+            HourlyGrid(
+                days = listOf(selectedDate),
+                tasksByDate = tasksByDate,
+                today = today,
                 nowMinutes = nowMinutes,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
+                hourHeight = hourHeight,
+                gutterWidth = gutterWidth,
+                progress = 0f,
             )
         }
     }
@@ -118,7 +93,8 @@ fun DayGrid(
 
 /**
  * First section of the grid: all untimed tasks as compact chips, aligned
- * to the timeline content column.
+ * to the timeline content column — the same 4 dp the hour cards keep on
+ * each side.
  */
 @Composable
 private fun NoHourSection(
@@ -138,7 +114,7 @@ private fun NoHourSection(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(start = 4.dp, end = 20.dp),
+                .padding(start = DayCellInsetDp.dp, end = 20.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             tasks.forEach { task ->
@@ -150,129 +126,6 @@ private fun NoHourSection(
                     onClick = { onTaskClick(task.id) },
                 )
             }
-        }
-    }
-}
-
-/**
- * 00:00–24:00 timeline: hour lines + gutter labels as the background
- * layer, the now line (today only), and the timed chips absolutely
- * positioned by [positionTimedTasks] — overlapping tasks sit side by
- * side in lateral columns.
- */
-@Composable
-private fun DayTimeline(
-    timed: List<Task>,
-    placements: Map<Int, PositionedTask>,
-    hourHeight: Dp,
-    gutterWidth: Dp,
-    chipHeight: Dp,
-    showNowLine: Boolean,
-    nowMinutes: Int,
-    onTaskToggle: (Task) -> Unit,
-    onTaskClick: (Int) -> Unit,
-) {
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(hourHeight * 24 + 16.dp),
-    ) {
-        val contentWidth = maxWidth - gutterWidth
-        val cellVerticalInset = 2.dp
-
-        // Background: individually inset, rounded hour cells. The gutter
-        // remains clear so the time labels sit beside the cards.
-        Column(modifier = Modifier.fillMaxSize()) {
-            repeat(24) { hour ->
-                val startRadius = if (hour == 0) 12.dp else 8.dp
-                val endRadius = if (hour == 23) 12.dp else 8.dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(hourHeight),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .offset(x = gutterWidth + 4.dp, y = cellVerticalInset)
-                            .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
-                            .height((hourHeight - cellVerticalInset - cellVerticalInset).coerceAtLeast(0.dp))
-                            .clip(RoundedCornerShape(topStart = startRadius,
-                                bottomStart = endRadius,
-                                topEnd = 0.dp,
-                                bottomEnd = 0.dp,))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow),
-                    )
-                    Text(
-                        text = hourLabel(hour),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(start = 4.dp, top = 2.dp)
-                            .width((gutterWidth - 14.dp).coerceAtLeast(24.dp)),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.End,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
-                }
-            }
-        }
-
-        // Now line — only while viewing today .
-        if (showNowLine) {
-            val markerColor = MaterialTheme.colorScheme.onSurface
-            val nowOffset = hourHeight * (nowMinutes / 60f)
-            val lineHeight = HourlyNowLineHeight
-            val dotSize = HourlyNowDotSize
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(
-                        x = gutterWidth + 4.dp,
-                        y = nowOffset,
-                    )
-                    .width((contentWidth - 8.dp).coerceAtLeast(0.dp))
-                    .height(lineHeight)
-                    .background(markerColor)
-                    .zIndex(4f),
-            )
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(
-                        x = gutterWidth,
-                        y = nowOffset + (lineHeight - dotSize) / 2f,
-                    )
-                    .size(dotSize)
-                    .background(markerColor, CircleShape)
-                    .zIndex(5f),
-            )
-        }
-
-        // Timed chips in their lateral columns.
-        timed.forEach { task ->
-            val placement = placements[task.id] ?: return@forEach
-            val columns = placement.columnCount.coerceAtLeast(1)
-            val columnWidth = (contentWidth - 20.dp).coerceAtLeast(0.dp) / columns
-            HourChip(
-                task = task,
-                // The time hides on narrow columns so it never steals title space.
-                showTime = columnWidth >= 140.dp,
-                // More than 2 stacked in the same slot: no checkbox.
-                showCheckbox = placement.columnCount <= 2,
-                onToggle = { onTaskToggle(task) },
-                onClick = { onTaskClick(task.id) },
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(
-                        x = gutterWidth + 4.dp + columnWidth * placement.column,
-                        y = hourHeight * (placement.startMinutes / 60f) + cellVerticalInset,
-                    )
-                    .width((columnWidth - 3.dp).coerceAtLeast(40.dp))
-                    .height(chipHeight)
-                    .zIndex(2f),
-            )
         }
     }
 }

@@ -155,6 +155,10 @@ private fun HourlyDayColumn(
         val cardEnd = insets.endDp.dp
         val cardVertical = insets.verticalDp.dp
         val cardWidth = insets.cardWidthDp(maxWidth.value).dp
+        // Chips do not always fill the card: in the day they stop 19 dp short.
+        val slot = chipSlotInsets(progress)
+        val slotStart = slot.startDp.dp
+        val slotWidth = slot.slotWidthDp(maxWidth.value).dp
         val chipGap = chipGapDp(progress).dp
 
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -211,11 +215,11 @@ private fun HourlyDayColumn(
             val placement = placements[task.id] ?: return@forEach
             val columns = placement.columnCount.coerceAtLeast(1)
             val subWidth = if (columns == 1) {
-                cardWidth
+                slotWidth
             } else {
-                ((cardWidth - chipGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
+                ((slotWidth - chipGap * (columns - 1)) / columns).coerceAtLeast(1.dp)
             }
-            val chipX = cardStart + (subWidth + chipGap) * placement.column
+            val chipX = slotStart + (subWidth + chipGap) * placement.column
             HourChip(
                 task = task,
                 showTime = subWidth >= 140.dp,

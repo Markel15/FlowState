@@ -46,6 +46,11 @@ internal const val DayCellInsetDp = 4f
 /** Gap between the chips of one cluster in the day view (wider columns, wider gap). */
 internal const val DayChipGapDp = 3f
 
+/**
+ * Right inset of the chips in the day view.
+ */
+internal const val DayChipEndInsetDp = 19f
+
 // --- Width ----------------------------------------------------------------
 
 /**
@@ -64,6 +69,30 @@ internal fun columnFraction(
     if (dayCount <= 1) return 1f
     val day = if (index == selectedIndex) 1f else 0f
     return lerp(day, 1f / dayCount, progress.coerceIn(0f, 1f))
+}
+
+// --- Chip slot -----------------------------------------------------------
+
+/**
+ * Insets of the box the chips are laid out in. Not the same as the card: in
+ * the day the chips stop short of the card's right edge, in the week they
+ * fill it.
+ */
+internal data class ChipSlotInsets(
+    val startDp: Float,
+    val endDp: Float,
+) {
+    fun slotWidthDp(columnWidthDp: Float): Float =
+        (columnWidthDp - startDp - endDp).coerceAtLeast(0f)
+}
+
+internal fun chipSlotInsets(progress: Float): ChipSlotInsets {
+    val p = progress.coerceIn(0f, 1f)
+    val weekSide = HourColumnGapDp / 2f
+    return ChipSlotInsets(
+        startDp = lerp(DayCellInsetDp, weekSide, p),
+        endDp = lerp(DayChipEndInsetDp, weekSide, p),
+    )
 }
 
 // --- Card ----------------------------------------------------------------

@@ -117,6 +117,30 @@ class HourlyGeometryTest {
     // --- chips ------------------------------------------------------------
 
     @Test
+    fun `the day chip stops short of its card`() {
+        val slot = chipSlotInsets(progress = 0f)
+        assertEquals(4f, slot.startDp, 1e-6f)
+        assertEquals(19f, slot.endDp, 1e-6f)
+        // On a 360 dp screen the day column is 304 dp: the chip is 281 dp, the
+        // width the old day slot produced.
+        assertEquals(281f, slot.slotWidthDp(304f), 1e-4f)
+    }
+
+    @Test
+    fun `the week chip fills the card`() {
+        val slot = chipSlotInsets(progress = 1f)
+        val card = hourCellInsets(progress = 1f)
+        assertEquals(card.startDp, slot.startDp, 1e-6f)
+        assertEquals(card.endDp, slot.endDp, 1e-6f)
+    }
+
+    @Test
+    fun `the chip slot closes gradually towards the week`() {
+        // 19 dp -> 1.5 dp: half way is 10.25 dp, so the morph never snaps.
+        assertEquals(10.25f, chipSlotInsets(0.5f).endDp, 1e-6f)
+    }
+
+    @Test
     fun `overlapping chips pack tighter in the week`() {
         assertEquals(3f, chipGapDp(progress = 0f), 1e-6f)
         assertEquals(1f, chipGapDp(progress = 1f), 1e-6f)
