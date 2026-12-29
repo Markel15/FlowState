@@ -64,7 +64,7 @@ class HourlyLayoutTest {
 
     @Test
     fun `cluster width drives the checkbox rule input`() {
-        // Three at the same time → columnCount 3 → DayGrid hides the checkbox.
+        // Three at the same time → columnCount 3 → three lateral columns.
         val result = layout(task(1, 540), task(2, 540), task(3, 540))
         assertTrue(result.all { it.columnCount == 3 })
         // Two only → checkbox stays.

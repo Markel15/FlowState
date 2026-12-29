@@ -31,13 +31,12 @@ import com.markel.flowstate.feature.calendar.components.calendarview.CalendarMon
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWeekdaysHeader
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.CollapsibleCalendar
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
-import com.markel.flowstate.feature.calendar.components.hourly.DayGrid
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyAgenda
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyGutterWidth
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyHourHeight
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyTimelineItemIndex
 import com.markel.flowstate.feature.calendar.components.hourly.initialHourlyAnchorMinutes
 import com.markel.flowstate.feature.calendar.components.hourly.weekDates
-import com.markel.flowstate.feature.calendar.components.hourly.WeekGrid
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -180,6 +179,14 @@ fun CalendarContent(
     } else {
         0.dp
     }
+    // Which days the hourly agenda draws: the selected one, or its whole week.
+    val hourlyDays = remember(agendaViewMode, selectedDate, firstDayOfWeek) {
+        when (agendaViewMode) {
+            CalendarAgendaViewMode.WEEK -> weekDates(selectedDate, firstDayOfWeek)
+            CalendarAgendaViewMode.DAY, CalendarAgendaViewMode.LIST -> listOf(selectedDate)
+        }
+    }
+
     /*
      * Initial placement of the hourly scroll.
      */
@@ -301,22 +308,12 @@ fun CalendarContent(
                 onTaskClick = onTaskClick
             )
 
-            CalendarAgendaViewMode.DAY -> DayGrid(
-                tasks = tasksByDate[selectedDate].orEmpty(),
-                listState = hourlyListState,
-                selectedDate = selectedDate,
-                today = today,
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick,
-                modifier = Modifier.padding(top = 8.dp),
-            )
-
-            CalendarAgendaViewMode.WEEK -> WeekGrid(
+            // Day and week are the same component so switching between them does not swap composables.
+            CalendarAgendaViewMode.DAY, CalendarAgendaViewMode.WEEK -> HourlyAgenda(
+                days = hourlyDays,
                 tasksByDate = tasksByDate,
                 listState = hourlyListState,
-                selectedDate = selectedDate,
                 today = today,
-                firstDayOfWeek = firstDayOfWeek,
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
                 modifier = Modifier.padding(top = 8.dp),

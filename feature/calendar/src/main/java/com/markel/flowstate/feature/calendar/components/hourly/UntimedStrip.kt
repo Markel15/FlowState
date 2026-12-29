@@ -1,5 +1,6 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -14,29 +15,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -54,102 +46,30 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.R
-import kotlinx.coroutines.delay
-import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
-import kotlin.time.Duration.Companion.milliseconds
 
-/** Shorter than a timed chip: the strip should not compete with the timeline. */
-private val UntimedLaneHeight = 26.dp
-private val UntimedLaneGap = 3.dp
+/** Minimum lane height: shorter than a timed chip, the strip must not compete with the timeline. */
+internal val UntimedLaneHeight = 26.dp
+internal val UntimedLaneGap = 3.dp
 
 /** Chips shown per day before the gutter chevron expands the strip. */
-private const val CollapsedUntimedLimit = 2
+internal const val CollapsedUntimedLimit = 2
+
+/** Above this lane width the strip can afford regular type instead of the dense one. */
+private val CompactLaneWidth = 96.dp
 
 /**
- * Week view content.
+ * Untimed tasks as a lane per day, above the grid, for one day or for seven.
  *
- * The weekday row and the calendar are inset by [HourlyGutterWidth] from
- * [com.markel.flowstate.feature.calendar.components.CalendarContent] so
- * these seven columns line up with that row.
+ * The lanes follow the grid columns (`columnFraction`) and the chip slot
+ * (`chipSlotInsets`), so during the day ⇄ week transition the strip moves with
+ * the timeline instead of jumping from one wide lane to seven narrow ones.
  *
- * The scrollable list has two items: the untimed strip and the timeline. The
- * timeline itself is [HourlyGrid] with the seven days of the week and
- * `progress = 1f`.
+ * Two chips per day until the gutter chevron expands the strip.
  */
 @Composable
-fun WeekGrid(
-    tasksByDate: Map<LocalDate, List<Task>>,
-    listState: LazyListState,
-    selectedDate: LocalDate,
-    today: LocalDate,
-    firstDayOfWeek: DayOfWeek,
-    onTaskToggle: (Task) -> Unit,
-    onTaskClick: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    hourHeight: Dp = HourlyHourHeight,
-    gutterWidth: Dp = HourlyGutterWidth,
-) {
-    val week = remember(selectedDate, firstDayOfWeek) {
-        weekDates(selectedDate, firstDayOfWeek)
-    }
-    var untimedExpanded by rememberSaveable(week.first()) { mutableStateOf(false) }
-    val canExpandUntimed = remember(tasksByDate, week) {
-        weekHasUntimedOverflow(tasksByDate, week, CollapsedUntimedLimit)
-    }
-    val untimedLimit = if (untimedExpanded) Int.MAX_VALUE else CollapsedUntimedLimit
-    val packedByDate = remember(tasksByDate, week, untimedLimit) {
-        week.associateWith { date -> packUntimedColumn(tasksByDate[date].orEmpty(), untimedLimit) }
-    }
-    var nowMinutes by remember { mutableIntStateOf(LocalTime.now().toSecondOfDay() / 60) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(60_000L.milliseconds)
-            nowMinutes = LocalTime.now().toSecondOfDay() / 60
-        }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-    ) {
-        item(key = HourlyUntimedItemKey) {
-            WeekUntimedStrip(
-                week = week,
-                packedByDate = packedByDate,
-                gutterWidth = gutterWidth,
-                showChevron = canExpandUntimed,
-                expanded = untimedExpanded,
-                onToggleExpanded = { untimedExpanded = !untimedExpanded },
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick,
-            )
-        }
-        item(key = HourlyTimelineItemKey) {
-            HourlyGrid(
-                days = week,
-                tasksByDate = tasksByDate,
-                today = today,
-                nowMinutes = nowMinutes,
-                onTaskToggle = onTaskToggle,
-                onTaskClick = onTaskClick,
-                hourHeight = hourHeight,
-                gutterWidth = gutterWidth,
-                progress = 1f,
-            )
-        }
-    }
-}
-
-/**
- * Untimed tasks as a per-day strip above the grid. Two chips per day until
- * the gutter chevron expands the strip; it never opens the day view.
- */
-@Composable
-private fun WeekUntimedStrip(
-    week: List<LocalDate>,
+internal fun UntimedStrip(
+    days: List<LocalDate>,
     packedByDate: Map<LocalDate, UntimedColumn>,
     gutterWidth: Dp,
     showChevron: Boolean,
@@ -157,6 +77,7 @@ private fun WeekUntimedStrip(
     onToggleExpanded: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
+    progress: Float = 1f,
 ) {
     val visibleCount = packedByDate.values.sumOf { it.visible.size }
     val stripAlpha by animateFloatAsState(
@@ -168,6 +89,9 @@ private fun WeekUntimedStrip(
         if (expanded) R.string.calendar_week_untimed_less_cd
         else R.string.calendar_week_untimed_more_cd,
     )
+    val dayCount = days.size.coerceAtLeast(1)
+    val slot = chipSlotInsets(progress)
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -184,15 +108,16 @@ private fun WeekUntimedStrip(
             verticalAlignment = Alignment.Top,
         ) {
             Spacer(Modifier.width(gutterWidth))
-            week.forEach { date ->
-                val packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0)
-                WeekUntimedColumn(
+            days.forEachIndexed { index, date ->
+                UntimedDayLane(
                     date = date,
-                    packed = packed,
+                    packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0),
+                    slot = slot,
                     onExpand = onToggleExpanded,
                     onTaskToggle = onTaskToggle,
                     onTaskClick = onTaskClick,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(columnFraction(index, 0, dayCount, progress).coerceAtLeast(0.0001f)),
                 )
             }
         }
@@ -220,7 +145,7 @@ private fun WeekUntimedStrip(
                     ),
                 contentAlignment = Alignment.BottomCenter,
             ) {
-                androidx.compose.animation.AnimatedVisibility(
+                AnimatedVisibility(
                     visible = showChevron,
                     enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.86f, animationSpec = tween(180)),
                     exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.86f, animationSpec = tween(140)),
@@ -233,22 +158,23 @@ private fun WeekUntimedStrip(
 }
 
 @Composable
-private fun WeekUntimedColumn(
+private fun UntimedDayLane(
     date: LocalDate,
     packed: UntimedColumn,
+    slot: ChipSlotInsets,
     onExpand: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier) {
-        val cardWidth = maxWidth - HourColumnGapDp.dp
-        val compact = cardWidth < 96.dp
-        val showCheckbox = cardWidth >= 72.dp
+        val laneWidth = slot.slotWidthDp(maxWidth.value).dp
+        val compact = laneWidth < CompactLaneWidth
+        val showCheckbox = laneWidth >= 72.dp
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = (HourColumnGapDp / 2f).dp),
+                .padding(start = slot.startDp.dp, end = slot.endDp.dp),
             verticalArrangement = Arrangement.spacedBy(UntimedLaneGap),
         ) {
             packed.visible.forEach { task ->
@@ -257,19 +183,21 @@ private fun WeekUntimedColumn(
                     showTime = false,
                     showCheckbox = showCheckbox,
                     compact = compact,
-                    dense = true,
+                    // A narrow lane is dense or it does not fit; a wide lane can breathe.
+                    dense = compact,
                     textOverflow = TextOverflow.Clip,
                     contentDescription = hourChipDescription(task, date, includeTime = false),
                     onToggle = { onTaskToggle(task) },
                     onClick = { onTaskClick(task.id) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(UntimedLaneHeight),
+                        .heightIn(min = UntimedLaneHeight),
                 )
             }
             if (packed.overflowCount > 0) {
                 UntimedOverflowLabel(
                     count = packed.overflowCount,
+                    compact = compact,
                     onClick = onExpand,
                 )
             }
@@ -302,6 +230,7 @@ private fun UntimedExpandIcon(
 @Composable
 private fun UntimedOverflowLabel(
     count: Int,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -316,7 +245,11 @@ private fun UntimedOverflowLabel(
                 indication = null,
                 onClick = onClick,
             ),
-        style = MaterialTheme.typography.labelSmall,
+        style = if (compact) {
+            MaterialTheme.typography.labelSmallEmphasized
+        } else {
+            MaterialTheme.typography.bodyMediumEmphasized
+        },
         color = MaterialTheme.colorScheme.outline,
         textAlign = TextAlign.Center,
         maxLines = 1,
