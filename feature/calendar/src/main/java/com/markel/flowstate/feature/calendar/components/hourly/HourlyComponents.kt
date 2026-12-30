@@ -18,8 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
@@ -48,6 +46,16 @@ internal val HourlyChipHeight = 38.dp
 
 internal val HourlyNowLineHeight = 1.5.dp
 internal val HourlyNowDotSize = 8.dp
+
+/**
+ * How much of its priority color a chip keeps.
+ */
+internal const val ChipTint = 0.60f
+
+/**
+ * How much of its priority color a completed chip keeps.
+ */
+internal const val DoneChipTint = 0.45f
 
 /** Gutter label: "09:00" in 24h, "9 AM" in 12h. */
 @Composable
@@ -83,10 +91,20 @@ internal fun HourChip(
         Priority.LOW -> MaterialTheme.priority.lowPriority
         Priority.NOTHING -> null
     }
-    // Keep neutral tasks distinct from the hour card below them.
-    val background = priorityColor ?: MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (priorityColor != null) Color.White
-    else MaterialTheme.colorScheme.onSurface
+    val done = task.isDone
+
+    val background = when {
+        done && priorityColor != null -> priorityColor.copy(alpha = DoneChipTint)
+        done -> MaterialTheme.colorScheme.surfaceContainer
+        // Keep neutral tasks distinct from the hour card below them.
+        priorityColor != null -> priorityColor.copy(alpha = ChipTint)
+        else -> MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val contentColor = if (done) {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     val shape = RoundedCornerShape(if (dense) 6.dp else 8.dp)
     val horizontalPadding = if (compact || dense) 4.dp else 8.dp
     val verticalPadding = if (dense) 1.dp else if (compact) 4.dp else 6.dp
@@ -99,8 +117,7 @@ internal fun HourChip(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(1.dp, shape, clip = true)
-            .background(background)
+            .background(background, shape)
             .clip(shape)
             .clickable(onClick = onClick)
             .then(
@@ -117,7 +134,6 @@ internal fun HourChip(
         if (showCheckbox) {
             ChipCheckbox(
                 done = task.isDone,
-                priorityColor = priorityColor,
                 onToggle = onToggle,
             )
         }
@@ -130,7 +146,7 @@ internal fun HourChip(
             text = task.title,
             modifier = Modifier.weight(1f).then(hideFromAccessibility),
             style = textStyle,
-            color = if (task.isDone) contentColor.copy(alpha = 0.7f) else contentColor,
+            color = contentColor,
             textDecoration = if (task.isDone) TextDecoration.LineThrough else null,
             maxLines = 1,
             softWrap = false,
@@ -163,31 +179,18 @@ internal fun HourChip(
 @Composable
 private fun ChipCheckbox(
     done: Boolean,
-    priorityColor: Color?,
     onToggle: () -> Unit,
 ) {
-    val border = if (priorityColor != null) Color.White.copy(alpha = 0.85f)
-    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-    val fill = when {
-        done && priorityColor != null -> Color.White
-        done -> MaterialTheme.colorScheme.primary
-        else -> Color.Transparent
-    }
-    val glyph = when {
-        done && priorityColor != null -> priorityColor
-        done -> Color.White
-        else -> Color.Transparent
-    }
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(18.dp)
             .clip(RoundedCornerShape(5.dp))
-            .background(fill)
             .border(
                 1.2.dp,
-                if (done && priorityColor == null) MaterialTheme.colorScheme.primary else border,
+                ink.copy(alpha = if (done) 0.9f else 0.45f),
                 RoundedCornerShape(5.dp),
             )
             .clickable(onClick = onToggle),
@@ -196,7 +199,7 @@ private fun ChipCheckbox(
             Icon(
                 imageVector = ImageVector.vectorResource(R.drawable.check_24px),
                 contentDescription = "Mark as incomplete",
-                tint = glyph,
+                tint = ink,
                 modifier = Modifier.size(11.dp),
             )
         }
