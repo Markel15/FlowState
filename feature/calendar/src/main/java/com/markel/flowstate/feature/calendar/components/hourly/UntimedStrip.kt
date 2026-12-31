@@ -1,5 +1,10 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -78,7 +83,8 @@ internal fun UntimedStrip(
     onToggleExpanded: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
-    progress: Float = 1f,
+    progress: () -> Float,
+    weekLayout: Boolean,
 ) {
     val visibleCount = packedByDate.values.sumOf { it.visible.size }
     val stripAlpha by animateFloatAsState(
@@ -91,38 +97,76 @@ internal fun UntimedStrip(
         else R.string.calendar_week_untimed_more_cd,
     )
     val dayCount = days.size.coerceAtLeast(1)
-    val slot = chipSlotInsets(progress)
+    val pastHalf by remember(progress) { derivedStateOf { progress() > 0.5f } }
+    // While morphing the height follows progress, so animateContentSize stays out.
+    val resting by remember(weekLayout, progress) {
+        derivedStateOf { progress() == if (weekLayout) 1f else 0f }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer { alpha = stripAlpha }
-            .animateContentSize(tween(durationMillis = 220, easing = FastOutSlowInEasing))
-            .clipToBounds()
-            .padding(
-                top = if (visibleCount > 0) 4.dp else 0.dp,
-                bottom = if (visibleCount > 0) 8.dp else 0.dp,
-            ),
+            .then(
+                if (resting) {
+                    Modifier.animateContentSize(tween(durationMillis = 220, easing = FastOutSlowInEasing))
+                } else {
+                    Modifier
+                },
+            )
+            .clipToBounds(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
             Spacer(Modifier.width(gutterWidth))
-            days.forEachIndexed { index, date ->
-                UntimedDayLane(
-                    date = date,
-                    packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0),
-                    slot = slot,
-                    onExpand = onToggleExpanded,
-                    onTaskToggle = onTaskToggle,
-                    onTaskClick = onTaskClick,
-                    modifier = Modifier
-                        .weight(
-                            columnFraction(index, selectedIndex, dayCount, progress)
-                                .coerceAtLeast(0.0001f),
-                        ),
-                )
+            BoxWithConstraints(Modifier.weight(1f)) {
+                val totalWidth = maxWidth
+                Layout(
+                    modifier = Modifier.fillMaxWidth(),
+                    content = {
+                        days.forEachIndexed { index, date ->
+                            val asWeek = dayCount > 1 && (index != selectedIndex || pastHalf)
+                            val restingWidth = chipSlotInsets(if (asWeek) 1f else 0f).slotWidthDp(
+                                (if (asWeek) totalWidth / dayCount else totalWidth).value,
+                            ).dp
+                            key(date) {
+                                UntimedDayLane(
+                                    date = date,
+                                    packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0),
+                                    restingWidth = restingWidth,
+                                    onExpand = onToggleExpanded,
+                                    onTaskToggle = onTaskToggle,
+                                    onTaskClick = onTaskClick,
+                                )
+                            }
+                        }
+                    },
+                ) { measurables, constraints ->
+                    val p = progress()
+                    val slot = chipSlotInsets(p)
+                    val edges = columnEdges(constraints.maxWidth, selectedIndex, measurables.size, p)
+                    val lanes = measurables.mapIndexed { index, measurable ->
+                        val columnWidthDp = (edges[index + 1] - edges[index]).toDp().value
+                        val width = slot.slotWidthDp(columnWidthDp).dp.roundToPx()
+                        measurable.measure(Constraints(minWidth = width, maxWidth = width))
+                    }
+                    val top = 4.dp.roundToPx()
+                    val bottom = 8.dp.roundToPx()
+                    fun padded(height: Int) = if (height > 0) height + top + bottom else 0
+                    // Day is as tall as the selected lane, week as the tallest one.
+                    val dayHeight = padded(lanes.getOrNull(selectedIndex)?.height ?: 0)
+                    val weekHeight = padded(lanes.maxOfOrNull { it.height } ?: 0)
+                    val height = (dayHeight + (weekHeight - dayHeight) * p).roundToInt()
+
+                    layout(constraints.maxWidth, height) {
+                        val start = slot.startDp.dp.roundToPx()
+                        lanes.forEachIndexed { index, lane ->
+                            lane.placeRelative(edges[index] + start, top)
+                        }
+                    }
+                }
             }
         }
         Box(Modifier.matchParentSize()) {
@@ -165,46 +209,41 @@ internal fun UntimedStrip(
 private fun UntimedDayLane(
     date: LocalDate,
     packed: UntimedColumn,
-    slot: ChipSlotInsets,
+    restingWidth: Dp,
     onExpand: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier) {
-        val laneWidth = slot.slotWidthDp(maxWidth.value).dp
-        val compact = laneWidth < CompactLaneWidth
-        val showCheckbox = laneWidth >= 72.dp
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = slot.startDp.dp, end = slot.endDp.dp),
-            verticalArrangement = Arrangement.spacedBy(UntimedLaneGap),
-        ) {
-            packed.visible.forEach { task ->
-                HourChip(
-                    task = task,
-                    showTime = false,
-                    showCheckbox = showCheckbox,
-                    compact = compact,
-                    // A narrow lane is dense or it does not fit; a wide lane can breathe.
-                    dense = compact,
-                    textOverflow = TextOverflow.Clip,
-                    contentDescription = hourChipDescription(task, date, includeTime = false),
-                    onToggle = { onTaskToggle(task) },
-                    onClick = { onTaskClick(task.id) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = UntimedLaneHeight),
-                )
-            }
-            if (packed.overflowCount > 0) {
-                UntimedOverflowLabel(
-                    count = packed.overflowCount,
-                    compact = compact,
-                    onClick = onExpand,
-                )
-            }
+    val compact = restingWidth < CompactLaneWidth
+    val showCheckbox = restingWidth >= 72.dp
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(UntimedLaneGap),
+    ) {
+        packed.visible.forEach { task ->
+            HourChip(
+                task = task,
+                showTime = false,
+                showCheckbox = showCheckbox,
+                compact = compact,
+                // A narrow lane is dense or it does not fit; a wide lane can breathe.
+                dense = compact,
+                textOverflow = TextOverflow.Clip,
+                contentDescription = hourChipDescription(task, date, includeTime = false),
+                onToggle = { onTaskToggle(task) },
+                onClick = { onTaskClick(task.id) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = UntimedLaneHeight),
+            )
+        }
+        if (packed.overflowCount > 0) {
+            UntimedOverflowLabel(
+                count = packed.overflowCount,
+                compact = compact,
+                onClick = onExpand,
+            )
         }
     }
 }

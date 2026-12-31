@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,21 +14,13 @@ import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
 import java.time.format.TextStyle
 import java.util.Locale
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 @Composable
 fun CalendarWeekdaysHeader(
-    /**
-     * Leading space matching the hourly gutter, so weekday labels sit on
-     * the week-grid columns.
-     */
-    leadingInset: Dp = 0.dp,
+    modifier: Modifier = Modifier,
 ) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        if (leadingInset > 0.dp) {
-            Spacer(Modifier.width(leadingInset))
-        }
+    Row(modifier = modifier.fillMaxWidth()) {
         val daysOfWeek = remember { firstDayOfWeekFromLocale().let { first -> (0..6).map { first.plus(it.toLong()) } } }
         for (day in daysOfWeek) {
             Text(

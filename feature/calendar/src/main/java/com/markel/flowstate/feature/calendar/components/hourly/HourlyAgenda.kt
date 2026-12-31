@@ -1,5 +1,6 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -39,7 +40,8 @@ internal const val HourlyMorphMillis = 320
 fun HourlyAgenda(
     week: List<LocalDate>,
     selectedIndex: Int,
-    progress: Float,
+    progress: () -> Float,
+    weekLayout: Boolean,
     tasksByDate: Map<LocalDate, List<Task>>,
     listState: LazyListState,
     today: LocalDate,
@@ -49,9 +51,12 @@ fun HourlyAgenda(
     hourHeight: Dp = HourlyHourHeight,
     gutterWidth: Dp = HourlyGutterWidth,
 ) {
-    // The week is only needed while the morph runs; resting on the day layout
-    // the other six columns would be width zero with everything composed.
-    val columns = hourlyColumns(week, selectedIndex, progress)
+    // The week is needed as soon as it is the target and until the morph back
+    // ends; resting on the day layout the other six columns are not composed.
+    val showWeek by remember(weekLayout, progress) {
+        derivedStateOf { weekLayout || progress() > 0f }
+    }
+    val columns = hourlyColumns(week, selectedIndex, showWeek)
 
     var untimedExpanded by rememberSaveable(week.firstOrNull()) { mutableStateOf(false) }
     val canExpandUntimed = remember(tasksByDate, columns.days) {
@@ -88,6 +93,7 @@ fun HourlyAgenda(
                 onTaskToggle = onTaskToggle,
                 onTaskClick = onTaskClick,
                 progress = progress,
+                weekLayout = weekLayout,
             )
         }
         item(key = HourlyTimelineItemKey) {

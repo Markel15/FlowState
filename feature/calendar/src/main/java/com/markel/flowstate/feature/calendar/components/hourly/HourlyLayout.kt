@@ -110,11 +110,11 @@ internal data class HourlyColumns(
 internal fun hourlyColumns(
     week: List<LocalDate>,
     selectedIndex: Int,
-    progress: Float,
+    showWeek: Boolean,
 ): HourlyColumns {
     if (week.isEmpty()) return HourlyColumns(emptyList(), 0)
     val selected = selectedIndex.coerceIn(0, week.lastIndex)
-    return if (progress <= 0f) {
+    return if (!showWeek) {
         HourlyColumns(listOf(week[selected]), 0)
     } else {
         HourlyColumns(week, selected)

@@ -12,7 +12,7 @@ class HourlyColumnsTest {
 
     @Test
     fun `resting on the day layout only the selected day is drawn`() {
-        val columns = hourlyColumns(week, selectedIndex = 2, progress = 0f)
+        val columns = hourlyColumns(week, selectedIndex = 2, showWeek = false)
 
         assertEquals(listOf(wednesday), columns.days)
         // It is the first column now, so nothing downstream has to reposition it.
@@ -20,16 +20,16 @@ class HourlyColumnsTest {
     }
 
     @Test
-    fun `the moment the morph starts the whole week is drawn`() {
-        val columns = hourlyColumns(week, selectedIndex = 2, progress = 0.001f)
+    fun `the whole week is drawn as soon as it is asked for`() {
+        val columns = hourlyColumns(week, selectedIndex = 2, showWeek = true)
 
         assertEquals(week, columns.days)
         assertEquals(2, columns.selectedIndex)
     }
 
     @Test
-    fun `the week layout draws the whole week`() {
-        val columns = hourlyColumns(week, selectedIndex = 5, progress = 1f)
+    fun `the selected day keeps its place inside the week`() {
+        val columns = hourlyColumns(week, selectedIndex = 5, showWeek = true)
 
         assertEquals(week, columns.days)
         assertEquals(5, columns.selectedIndex)
@@ -37,14 +37,14 @@ class HourlyColumnsTest {
 
     @Test
     fun `an index outside the week is clamped`() {
-        assertEquals(6, hourlyColumns(week, selectedIndex = 9, progress = 1f).selectedIndex)
-        assertEquals(listOf(week.last()), hourlyColumns(week, selectedIndex = 9, progress = 0f).days)
-        assertEquals(0, hourlyColumns(week, selectedIndex = -3, progress = 1f).selectedIndex)
+        assertEquals(6, hourlyColumns(week, selectedIndex = 9, showWeek = true).selectedIndex)
+        assertEquals(listOf(week.last()), hourlyColumns(week, selectedIndex = 9, showWeek = false).days)
+        assertEquals(0, hourlyColumns(week, selectedIndex = -3, showWeek = true).selectedIndex)
     }
 
     @Test
     fun `an empty week does not blow up`() {
-        val columns = hourlyColumns(emptyList(), selectedIndex = 4, progress = 0f)
+        val columns = hourlyColumns(emptyList(), selectedIndex = 4, showWeek = false)
 
         assertEquals(emptyList<LocalDate>(), columns.days)
         assertEquals(0, columns.selectedIndex)

@@ -1,5 +1,7 @@
 package com.markel.flowstate.feature.calendar.components
 
+import androidx.compose.runtime.withFrameNanos
+import com.markel.flowstate.feature.calendar.components.hourly.weekGutter
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
@@ -41,7 +43,6 @@ import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWee
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.CollapsibleCalendar
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyAgenda
-import com.markel.flowstate.feature.calendar.components.hourly.HourlyGutterWidth
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyHourHeight
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyMorphMillis
 import com.markel.flowstate.feature.calendar.components.hourly.HourlyTimelineItemIndex
@@ -187,13 +188,17 @@ fun CalendarContent(
     val weekLayout = agendaViewMode == CalendarAgendaViewMode.WEEK
     val hourlyProgress = remember { Animatable(if (weekLayout) 1f else 0f) }
     LaunchedEffect(weekLayout) {
+        // Let the seven columns compose while nothing moves yet, so that cost
+        // does not land in the first frames of the animation.
+        withFrameNanos { }
+        withFrameNanos { }
         hourlyProgress.animateTo(
             targetValue = if (weekLayout) 1f else 0f,
             animationSpec = tween(durationMillis = HourlyMorphMillis, easing = FastOutSlowInEasing)
         )
     }
-    // Week grid columns start after the time gutter; at 0f the calendar is full width.
-    val weekGutter = HourlyGutterWidth * hourlyProgress.value
+    // Handed down as a lambda: the value is only read in layout and draw.
+    val morphProgress = remember { { hourlyProgress.value } }
 
     // The week the hourly agenda draws, and where the selected day sits in it.
     val hourlyWeek = remember(selectedDate, firstDayOfWeek) {
@@ -296,7 +301,8 @@ fun CalendarContent(
         )
 
         // WEEKDAYS
-        CalendarWeekdaysHeader(leadingInset = weekGutter)
+        // Week grid columns start after the time gutter; at 0f the calendar is full width.
+        CalendarWeekdaysHeader(modifier = Modifier.weekGutter(morphProgress))
 
         // CALENDAR — month ⇄ week as one continuous element
         CollapsibleCalendar(
@@ -308,7 +314,7 @@ fun CalendarContent(
             onDateSelected = handleDateSelected,
             monthDayMemory = monthDayMemory,
             weekDayMemory = weekDayMemory,
-            modifier = Modifier.padding(start = weekGutter),
+            modifier = Modifier.weekGutter(morphProgress),
         )
 
         /*
@@ -348,7 +354,8 @@ fun CalendarContent(
                 HourlyAgenda(
                     week = hourlyWeek,
                     selectedIndex = hourlySelectedIndex,
-                    progress = hourlyProgress.value,
+                    progress = morphProgress,
+                    weekLayout = weekLayout,
                     tasksByDate = tasksByDate,
                     listState = hourlyListState,
                     today = today,
