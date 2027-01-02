@@ -1,7 +1,6 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.draw.drawWithContent
@@ -65,6 +64,7 @@ internal fun HourlyGrid(
     gutterWidth: Dp = HourlyGutterWidth,
     selectedIndex: Int = 0,
     progress: () -> Float,
+    weekLayout: Boolean,
 ) {
     val chipHeight = HourlyChipHeight
     val chipDurationMinutes = chipHeight.value / hourHeight.value * 60f
@@ -86,14 +86,13 @@ internal fun HourlyGrid(
         // The gutter is fixed, so this width does not change during the morph.
         BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
             val totalWidth = maxWidth
-            // Chip style flips once, half way, instead of at each width threshold.
-            val pastHalf by remember(progress) { derivedStateOf { progress() > 0.5f } }
-
+            // The selected day takes the target style as soon as the mode changes,
+            // so nothing has to recompose while the columns are moving.
             Layout(
                 modifier = Modifier.fillMaxSize(),
                 content = {
                     days.forEachIndexed { index, date ->
-                        val asWeek = dayCount > 1 && (index != selectedIndex || pastHalf)
+                        val asWeek = dayCount > 1 && (index != selectedIndex || weekLayout)
                         // Chip space once this column is at rest.
                         val restingSlot = chipSlotInsets(if (asWeek) 1f else 0f).slotWidthDp(
                             (if (asWeek) totalWidth / dayCount else totalWidth).value,

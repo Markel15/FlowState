@@ -2,6 +2,7 @@ package com.markel.flowstate.feature.flow.tasks.components
 
 import android.content.res.Configuration
 import android.text.format.DateFormat
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -118,28 +120,46 @@ fun DateSelector(
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant
                         )
-                        TextButton(
-                            onClick = { showTimePicker = true },
+                        val stripTint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp),
-                            colors = ButtonDefaults.textButtonColors(
-                                contentColor = MaterialTheme.colorScheme.onSurface
-                            )
+                                .height(52.dp)
+                                .clickable { showTimePicker = true }
+                                .padding(start = 24.dp, end = if (draftTime != null) 8.dp else 24.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start
                         ) {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.schedule_24px),
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                                tint = stripTint,
                                 modifier = Modifier.size(22.dp)
                             )
                             Spacer(modifier = Modifier.width(12.dp))
-                            val label = if (draftTime == null) stringResource(R.string.task_set_time)
-                            else stringResource(R.string.task_change_time, formatDueTime(draftTime!!))
                             Text(
-                                text = label,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
+                                text = draftTime?.let { formatDueTime(it) }
+                                    ?: stringResource(R.string.task_set_time),
+                                color = stripTint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            if (draftTime != null) {
+                                IconButton(
+                                    onClick = {
+                                        draftTime = null
+                                        onDueTimeChange.invoke(null)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = ImageVector.vectorResource(R.drawable.close_24px),
+                                        contentDescription = stringResource(R.string.clear_cal),
+                                        tint = stripTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -243,12 +263,6 @@ fun DateSelector(
             },
             dismissButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (draftTime != null) {
-                        TextButton(
-                            onClick = { draftTime = null; showTimePicker = false },
-                            colors = textButtonColors
-                        ) { Text(stringResource(R.string.clear_cal)) }
-                    }
                     TextButton(
                         onClick = { showTimePicker = false },
                         colors = textButtonColors

@@ -1,5 +1,8 @@
 package com.markel.flowstate.feature.calendar.components.hourly
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.unit.Dp
 import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -84,6 +87,7 @@ internal fun HourChip(
     dense: Boolean = false,
     textOverflow: TextOverflow = TextOverflow.Ellipsis,
     contentDescription: String? = null,
+    verticalPadding: Dp? = null,
 ) {
     val priorityColor = when (task.priority) {
         Priority.HIGH -> MaterialTheme.priority.highPriority
@@ -107,7 +111,7 @@ internal fun HourChip(
     }
     val shape = RoundedCornerShape(if (dense) 6.dp else 8.dp)
     val horizontalPadding = if (compact || dense) 4.dp else 8.dp
-    val verticalPadding = if (dense) 1.dp else if (compact) 4.dp else 6.dp
+    val paddingVertical = verticalPadding ?: if (dense) 1.dp else if (compact) 4.dp else 6.dp
     val textStyle = if (compact || dense) {
         MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium)
     } else {
@@ -127,7 +131,7 @@ internal fun HourChip(
                     Modifier
                 },
             )
-            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            .padding(horizontal = horizontalPadding, vertical = paddingVertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact || dense) 4.dp else 6.dp),
     ) {
@@ -144,7 +148,19 @@ internal fun HourChip(
         }
         Text(
             text = task.title,
-            modifier = Modifier.weight(1f).then(hideFromAccessibility),
+            // A clipped single line looks the same however wide it is measured, so the text is not measured again on every frame.
+            modifier = Modifier
+                .weight(1f)
+                .then(
+                    if (textOverflow == TextOverflow.Clip) {
+                        Modifier
+                            .clipToBounds()
+                            .wrapContentWidth(align = Alignment.Start, unbounded = true)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(hideFromAccessibility),
             style = textStyle,
             color = contentColor,
             textDecoration = if (task.isDone) TextDecoration.LineThrough else null,

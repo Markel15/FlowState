@@ -3,6 +3,8 @@ package com.markel.flowstate.feature.calendar.components.hourly
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.Constraints
 import kotlin.math.roundToInt
 import androidx.compose.animation.AnimatedVisibility
@@ -24,7 +26,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -63,6 +64,11 @@ internal const val CollapsedUntimedLimit = 2
 /** Above this lane width the strip can afford regular type instead of the dense one. */
 private val CompactLaneWidth = 96.dp
 
+// Natural heights of the day-style chip and of the overflow label in each style.
+private val DayChipMinHeight = 30.dp
+private val DayOverflowMinHeight = 20.dp
+private val WeekOverflowMinHeight = 16.dp
+
 /**
  * Untimed tasks as a lane per day, above the grid, for one day or for seven.
  *
@@ -97,7 +103,6 @@ internal fun UntimedStrip(
         else R.string.calendar_week_untimed_more_cd,
     )
     val dayCount = days.size.coerceAtLeast(1)
-    val pastHalf by remember(progress) { derivedStateOf { progress() > 0.5f } }
     // While morphing the height follows progress, so animateContentSize stays out.
     val resting by remember(weekLayout, progress) {
         derivedStateOf { progress() == if (weekLayout) 1f else 0f }
@@ -127,7 +132,7 @@ internal fun UntimedStrip(
                     modifier = Modifier.fillMaxWidth(),
                     content = {
                         days.forEachIndexed { index, date ->
-                            val asWeek = dayCount > 1 && (index != selectedIndex || pastHalf)
+                            val asWeek = dayCount > 1 && (index != selectedIndex || weekLayout)
                             val restingWidth = chipSlotInsets(if (asWeek) 1f else 0f).slotWidthDp(
                                 (if (asWeek) totalWidth / dayCount else totalWidth).value,
                             ).dp
@@ -136,6 +141,7 @@ internal fun UntimedStrip(
                                     date = date,
                                     packed = packedByDate[date] ?: UntimedColumn(emptyList(), 0),
                                     restingWidth = restingWidth,
+                                    progress = progress,
                                     onExpand = onToggleExpanded,
                                     onTaskToggle = onTaskToggle,
                                     onTaskClick = onTaskClick,
@@ -210,6 +216,7 @@ private fun UntimedDayLane(
     date: LocalDate,
     packed: UntimedColumn,
     restingWidth: Dp,
+    progress: () -> Float,
     onExpand: () -> Unit,
     onTaskToggle: (Task) -> Unit,
     onTaskClick: (Int) -> Unit,
@@ -229,13 +236,14 @@ private fun UntimedDayLane(
                 compact = compact,
                 // A narrow lane is dense or it does not fit; a wide lane can breathe.
                 dense = compact,
+                verticalPadding = 1.dp,
                 textOverflow = TextOverflow.Clip,
                 contentDescription = hourChipDescription(task, date, includeTime = false),
                 onToggle = { onTaskToggle(task) },
                 onClick = { onTaskClick(task.id) },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = UntimedLaneHeight),
+                    .morphingMinHeight(DayChipMinHeight, UntimedLaneHeight, progress),
             )
         }
         if (packed.overflowCount > 0) {
@@ -243,10 +251,21 @@ private fun UntimedDayLane(
                 count = packed.overflowCount,
                 compact = compact,
                 onClick = onExpand,
+                modifier = Modifier.morphingMinHeight(DayOverflowMinHeight, WeekOverflowMinHeight, progress),
             )
         }
     }
 }
+
+/**
+ * Minimum height that goes from [day] to [week] with the morph.
+ */
+private fun Modifier.morphingMinHeight(day: Dp, week: Dp, progress: () -> Float): Modifier =
+    layout { measurable, constraints ->
+        val minHeight = lerp(day, week, progress()).roundToPx()
+        val placeable = measurable.measure(constraints.copy(minHeight = minHeight))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
 
 /** Icon only. The whole gutter is the button. */
 @Composable

@@ -108,6 +108,7 @@ fun HourlyAgenda(
                 gutterWidth = gutterWidth,
                 selectedIndex = columns.selectedIndex,
                 progress = progress,
+                weekLayout = weekLayout,
             )
         }
     }
