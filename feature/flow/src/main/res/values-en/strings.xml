@@ -69,4 +69,7 @@
     <string name="task_editor_save_error">Could not save your changes. Please try again.</string>
     <string name="task_editor_delete_error">Could not delete the task. Please try again.</string>
     <string name="retry">Retry</string>
+    <string name="task_time_title">Planned time</string>
+    <string name="task_set_time">Set time</string>
+    <string name="task_change_time">Change time: %1$s</string>
 </resources>

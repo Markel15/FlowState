@@ -25,7 +25,7 @@ data class FlowStateExport(
 ) {
     companion object {
         /** Must match the Room database version so restores stay consistent. */
-        const val CURRENT_SCHEMA_VERSION = 21
+        const val CURRENT_SCHEMA_VERSION = 22
     }
 }
 
@@ -42,7 +42,8 @@ data class TaskSchema(
     val dueDate: Long? = null,
     val completedAt: Long? = null,
     val reminderTime: Long? = null,
-    val categoryId: Int? = null
+    val categoryId: Int? = null,
+    val dueTimeMinutes: Int? = null
 )
 
 @Serializable

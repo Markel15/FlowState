@@ -134,6 +134,21 @@ class MappersTest {
         assertEquals(original, roundTripped)
     }
 
+    @Test
+    fun taskTime_roundTrip_andLegacyBackup() {
+        for (minutes in listOf(0, 1439)) {
+            val entity = TaskEntity(id = 1, title = "Timed", dueDate = 100L, dueTimeMinutes = minutes)
+            val json = kotlinx.serialization.json.Json.encodeToString(TaskSchema.serializer(), entity.toSchema())
+            val parsed = kotlinx.serialization.json.Json.decodeFromString(TaskSchema.serializer(), json)
+            assertEquals(entity, parsed.toEntity())
+        }
+        val oldJson = """{"id":1,"title":"Old","description":"","isDone":false,"position":0,"priority":0,"dueDate":100}"""
+        val legacy = kotlinx.serialization.json.Json.decodeFromString(TaskSchema.serializer(), oldJson)
+        assertNull(legacy.toEntity().dueTimeMinutes)
+        assertNull(legacy.copy(dueTimeMinutes = 1440).toEntity().dueTimeMinutes)
+        assertNull(legacy.copy(dueDate = null, dueTimeMinutes = 10).toEntity().dueTimeMinutes)
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     //  SUBTASK
     // ═══════════════════════════════════════════════════════════════════

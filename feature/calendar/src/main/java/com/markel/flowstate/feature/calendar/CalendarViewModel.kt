@@ -4,6 +4,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.data.CategoryFilter
 import com.markel.flowstate.core.data.UserPreferencesRepository
 import com.markel.flowstate.core.domain.Category
@@ -132,6 +133,13 @@ class CalendarViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    val agendaViewMode = userPreferencesRepository.calendarAgendaViewMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarAgendaViewMode.LIST)
+
+    fun setAgendaViewMode(mode: CalendarAgendaViewMode) {
+        viewModelScope.launch { userPreferencesRepository.saveCalendarAgendaViewMode(mode) }
     }
 
     fun onDateSelected(date: LocalDate) {

@@ -339,7 +339,7 @@ fun AddHabitSheet(
                             }.let { base ->
                                 base.copy(checkedShape = base.shape)
                             },
-                            colors = ToggleButtonDefaults.toggleButtonColors(
+                            colors = ToggleButtonDefaults.colors(
                                 checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 disabledContainerColor = MaterialTheme.colorScheme.primaryContainer,

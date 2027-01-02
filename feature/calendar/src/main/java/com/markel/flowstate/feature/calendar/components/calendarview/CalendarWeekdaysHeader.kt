@@ -17,8 +17,10 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun CalendarWeekdaysHeader(){
-    Row(modifier = Modifier.fillMaxWidth()) {
+fun CalendarWeekdaysHeader(
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.fillMaxWidth()) {
         val daysOfWeek = remember { firstDayOfWeekFromLocale().let { first -> (0..6).map { first.plus(it.toLong()) } } }
         for (day in daysOfWeek) {
             Text(
@@ -26,7 +28,7 @@ fun CalendarWeekdaysHeader(){
                 text = day.getDisplayName(TextStyle.SHORT, LocalLocale.current.platformLocale).uppercase(),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
             )
         }
         Spacer(Modifier.height(6.dp))

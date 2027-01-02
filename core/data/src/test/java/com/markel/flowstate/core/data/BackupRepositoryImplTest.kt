@@ -138,6 +138,20 @@ class BackupRepositoryImplTest {
     }
 
     @Test
+    fun backupRoundTrip_preservesScheduledTime() = runTest {
+        stubDaoQueries()
+        coEvery { taskDao.getAllTasksOnce() } returns listOf(
+            TaskWithSubTasks(sampleTask.copy(dueTimeMinutes = 1439), emptyList())
+        )
+        val json = repository.exportToJson()
+        val parsed = Json { ignoreUnknownKeys = true }.decodeFromString<FlowStateExport>(json)
+        assertEquals(22, parsed.schemaVersion)
+        assertEquals(1439, parsed.tasks.single().dueTimeMinutes)
+        assertTrue(repository.restoreFromJson(json) is RestoreResult.Success)
+        coVerify { taskDao.upsertTaskEntity(match { it.dueTimeMinutes == 1439 && it.dueDate == sampleTask.dueDate }) }
+    }
+
+    @Test
     fun exportToJson_includesAllEntityTypes() = runTest {
         stubDaoQueries()
 
@@ -604,7 +618,7 @@ class BackupRepositoryImplTest {
             result is RestoreResult.Success
         )
         coVerify(exactly = 0) { categoryDao.upsertCategory(any()) }
-        coVerify(exactly = 1) { taskDao.upsertTaskEntity(match { it.categoryId == Category.GENERAL_ID }) }
+        coVerify(exactly = 1) { taskDao.upsertTaskEntity(match { it.categoryId == Category.GENERAL_ID && it.dueTimeMinutes == null }) }
     }
 
     @Test

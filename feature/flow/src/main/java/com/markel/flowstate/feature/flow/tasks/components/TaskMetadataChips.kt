@@ -29,7 +29,9 @@ fun TaskMetadataChips(
     onDueDateChange: (Long?) -> Unit,
     reminderTime: Long?,
     onReminderTimeChange: (Long?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dueTimeMinutes: Int? = null,
+    onDueTimeChange: (Int?) -> Unit = {}
 ) {
     FlowRow(
         modifier = modifier.fillMaxWidth(),
@@ -39,6 +41,8 @@ fun TaskMetadataChips(
         DateSelector(
             dueDate = dueDate,
             onDueDateChange = onDueDateChange,
+            dueTimeMinutes = dueTimeMinutes,
+            onDueTimeChange = onDueTimeChange,
             showLabel = true,
             ghostChipWhenUnset = true
         )

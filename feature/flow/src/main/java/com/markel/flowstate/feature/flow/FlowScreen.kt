@@ -166,6 +166,8 @@ fun FlowScreen(
                     onPriorityChange = { taskViewModel.updateDraftPriority(it) },
                     dueDate = draft.dueDate,
                     onDueDateChange = { taskViewModel.updateDraftDueDate(it) },
+                    dueTimeMinutes = draft.dueTimeMinutes,
+                    onDueTimeChange = { taskViewModel.updateDraftDueTime(it) },
                     reminderTime = draft.reminderTime,
                     onReminderTimeChange = { taskViewModel.updateDraftReminderTime(it) },
                     onSave = { _, _, _, _, _ ->

@@ -27,7 +27,7 @@ class BackupRepositoryImpl @Inject constructor(
     private val lenientJson = Json { ignoreUnknownKeys = true }
 
     /** Pretty-printed serializer for export files. */
-    private val exportJson = Json { prettyPrint = true }
+    private val exportJson = Json { prettyPrint = true; encodeDefaults = true }
 
     // ── Export ────────────────────────────────────────────────────────
 

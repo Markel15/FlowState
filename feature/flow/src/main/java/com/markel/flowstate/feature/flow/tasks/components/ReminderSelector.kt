@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -174,106 +175,90 @@ fun ReminderSelector(
             is24Hour = is24Hour
         )
 
-        // Toggle between clock face (Picker) and text input (Keyboard) mode
-        var isKeyboardMode by remember { mutableStateOf(false) }
+        var isPickerMode by rememberSaveable { mutableStateOf(true) }
+        val displayMode =
+            if (isPickerMode) {
+                TimePickerDisplayMode.Picker
+            } else {
+                TimePickerDisplayMode.Input
+            }
 
         val timeAccentColor = MaterialTheme.colorScheme.tertiary
         val onTimeAccentColor = MaterialTheme.colorScheme.onTertiary
 
         val timePickerColors = TimePickerDefaults.colors(
-            // Clock dial
-            clockDialColor = MaterialTheme.colorScheme.surfaceVariant,
+            clockDialColor = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.1f),
             selectorColor = timeAccentColor,
             clockDialSelectedContentColor = onTimeAccentColor,
-            clockDialUnselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            // Hour/minute chips at the top
             timeSelectorSelectedContainerColor = timeAccentColor,
             timeSelectorSelectedContentColor = onTimeAccentColor,
-            timeSelectorUnselectedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-            timeSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface,
-            // AM/PM period selector
             periodSelectorSelectedContainerColor = timeAccentColor,
             periodSelectorSelectedContentColor = onTimeAccentColor,
-            periodSelectorUnselectedContainerColor = Color.Transparent,
-            periodSelectorUnselectedContentColor = MaterialTheme.colorScheme.onSurface,
-            periodSelectorBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+            periodSelectorBorderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.1f)
         )
 
-        AlertDialog(
+        val hourMinuteFieldColors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = timeAccentColor,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            focusedTextColor = onTimeAccentColor,
+            unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            focusedBorderColor = timeAccentColor,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            cursorColor = onTimeAccentColor
+        )
+
+        val timeInputColors = TimeInputDefaults.colors(
+            periodSelectorBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+            periodSelectorSelectedContainerColor = timeAccentColor,
+            periodSelectorSelectedContentColor = onTimeAccentColor,
+            periodSelectorContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            timeTextFieldColors = hourMinuteFieldColors
+        )
+
+        TimePickerDialog(
             onDismissRequest = { showTimePicker = false },
-            confirmButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = { isKeyboardMode = !isKeyboardMode }
-                    ) {
-                        Icon(
-                            imageVector = if (isKeyboardMode) {
-                                ImageVector.vectorResource(R.drawable.schedule_24px)
-                            } else {
-                                ImageVector.vectorResource(R.drawable.keyboard_alt_24px)
-                            },
-                            contentDescription = if (isKeyboardMode) {
-                                "Switch to clock"
-                            } else {
-                                "Switch to keyboard"
-                            },
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.weight(1f))
-
-                    TextButton(
-                        onClick = { showTimePicker = false },
-                        colors = ButtonDefaults.textButtonColors(contentColor = timeAccentColor)
-                    ) { Text(stringResource(R.string.cancel)) }
-
-                    val pastTimeErrorMsg = stringResource(R.string.reminder_past_time_error)
-                    TextButton(
-                        onClick = {
-                            pendingDate?.let { date ->
-                                val millis = ZonedDateTime.of(
-                                    date,
-                                    LocalTime.of(timePickerState.hour, timePickerState.minute),
-                                    ZoneId.systemDefault()
-                                ).toInstant().toEpochMilli()
-                                if (millis <= System.currentTimeMillis()) {
-                                    Toast.makeText(
-                                        context,
-                                        pastTimeErrorMsg,
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                } else {
-                                    showTimePicker = false
-                                    onReminderTimeChange(millis)
-                                }
-                            }
-                        },
-                        colors = ButtonDefaults.textButtonColors(contentColor = timeAccentColor)
-                    ) { Text(stringResource(R.string.ok)) }
-                }
-            },
             title = { Text(stringResource(R.string.reminder_time_title)) },
-            text = {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth()) {
-                    if (isKeyboardMode) {
-                        TimeInput(
-                            state = timePickerState,
-                            colors = timePickerColors
-                        )
-                    } else {
-                        TimePicker(
-                            state = timePickerState,
-                            colors = timePickerColors
-                        )
-                    }
-                }
+            modeToggleButton = {
+                TimePickerDialogDefaults.DisplayModeToggle(
+                    displayMode = displayMode,
+                    onDisplayModeChange = { isPickerMode = !isPickerMode }
+                )
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showTimePicker = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = timeAccentColor)
+                ) { Text(stringResource(R.string.cancel)) }
+            },
+            confirmButton = {
+                val pastTimeErrorMsg = stringResource(R.string.reminder_past_time_error)
+                TextButton(
+                    onClick = {
+                        pendingDate?.let { date ->
+                            val millis = ZonedDateTime.of(
+                                date,
+                                LocalTime.of(timePickerState.hour, timePickerState.minute),
+                                ZoneId.systemDefault()
+                            ).toInstant().toEpochMilli()
+                            if (millis <= System.currentTimeMillis()) {
+                                Toast.makeText(context, pastTimeErrorMsg, Toast.LENGTH_SHORT).show()
+                            } else {
+                                showTimePicker = false
+                                onReminderTimeChange(millis)
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = timeAccentColor)
+                ) { Text(stringResource(R.string.ok)) }
             }
-        )
+        ) {
+            when (displayMode) {
+                TimePickerDisplayMode.Input ->
+                    TimeInput(state = timePickerState, colors = timeInputColors)
+                else ->
+                    TimePicker(state = timePickerState, colors = timePickerColors)
+            }
+        }
     }
 
     // ── Trigger UI ────────────────────────────────────────────────────────────

@@ -16,7 +16,8 @@ fun TaskEntity.toSchema() = TaskSchema(
     dueDate = dueDate,
     completedAt = completedAt,
     reminderTime = reminderTime,
-    categoryId = categoryId
+    categoryId = categoryId,
+    dueTimeMinutes = if (dueDate != null) dueTimeMinutes?.takeIf { it in 0..1439 } else null
 )
 
 fun TaskSchema.toEntity() = TaskEntity(
@@ -29,7 +30,8 @@ fun TaskSchema.toEntity() = TaskEntity(
     dueDate = dueDate,
     completedAt = completedAt,
     reminderTime = reminderTime,
-    categoryId = categoryId
+    categoryId = categoryId,
+    dueTimeMinutes = if (dueDate != null) dueTimeMinutes?.takeIf { it in 0..1439 } else null
 )
 
 // ── SubTask ───────────────────────────────────────────────────────────

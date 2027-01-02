@@ -9,8 +9,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Badge
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.DropdownMenuGroup
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.ui.res.stringResource
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.SelectableDropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
@@ -32,17 +41,16 @@ import com.kizitonwose.calendar.compose.weekcalendar.WeekCalendarState
 import com.markel.flowstate.feature.calendar.R
 import java.time.YearMonth
 import java.time.format.TextStyle
-import java.util.Locale
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.sp
 
 @Composable
 fun CalendarMonthHeader(
+    agendaViewMode: CalendarAgendaViewMode = CalendarAgendaViewMode.LIST,
+    onAgendaViewModeChange: (CalendarAgendaViewMode) -> Unit = {},
     isExpanded: Boolean,
     monthState: CalendarState,
     weekState: WeekCalendarState,
@@ -56,6 +64,8 @@ fun CalendarMonthHeader(
     ) {
 
     var isPickerExpanded by remember { mutableStateOf(false) }
+    var viewMenuExpanded by remember { mutableStateOf(false) }
+    var moreMenuExpanded by remember { mutableStateOf(false) }
     var scrollTriggerMonth by remember { mutableStateOf<YearMonth?>(null) }
     var scrollTriggerStamp by remember { mutableStateOf(0L) }
 
@@ -80,6 +90,7 @@ fun CalendarMonthHeader(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .weight(1f, fill = false)
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { isPickerExpanded = !isPickerExpanded }
                     .padding(4.dp)
@@ -119,27 +130,142 @@ fun CalendarMonthHeader(
                 )
             }
 
-            // Right-aligned group: [filter][today]. The outer Row uses
-            // SpaceBetween, so this group sits flush with the banner's end.
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (categoriesEnabled) {
-                    CategoryFilterButton(
-                        filter = categoryFilter,
-                        onClick = onFilterClick,
-                    )
-                }
-                // Today button to center the selected day in the calendar to today
-                IconButton(
-                    onClick = {
-                        scrollTriggerMonth = YearMonth.from(today)
-                        scrollTriggerStamp = System.currentTimeMillis()
-                        onTodayClick()
+                Box {
+                    val viewLabel = stringResource(when (agendaViewMode) {
+                        CalendarAgendaViewMode.LIST -> R.string.calendar_view_list
+                        CalendarAgendaViewMode.DAY -> R.string.calendar_view_day
+                        CalendarAgendaViewMode.WEEK -> R.string.calendar_view_week
+                    })
+                    IconButton(onClick = { viewMenuExpanded = true }) {
+                        Icon(
+                            painter = painterResource(when (agendaViewMode) {
+                                CalendarAgendaViewMode.LIST -> R.drawable.view_agenda
+                                CalendarAgendaViewMode.DAY -> R.drawable.calendar_view_day
+                                CalendarAgendaViewMode.WEEK -> R.drawable.calendar_view_week
+                            }),
+                            contentDescription = stringResource(R.string.calendar_current_view, viewLabel)
+                        )
                     }
-                ) {
-                    TodayIcon(
-                        outlineColor = MaterialTheme.colorScheme.onSurface,
-                        dotColor = MaterialTheme.colorScheme.primary
-                    )
+                    DropdownMenuPopup(
+                        expanded = viewMenuExpanded,
+                        onDismissRequest = { viewMenuExpanded = false }
+                    ) {
+                        val modes = CalendarAgendaViewMode.entries
+                        DropdownMenuGroup(
+                            shapes = MenuDefaults.groupShapes()
+                        ) {
+                            modes.forEachIndexed { index, mode ->
+                                val isSelected = mode == agendaViewMode
+                                val label = stringResource(
+                                    when (mode) {
+                                        CalendarAgendaViewMode.LIST -> R.string.calendar_view_list
+                                        CalendarAgendaViewMode.DAY -> R.string.calendar_view_day
+                                        CalendarAgendaViewMode.WEEK -> R.string.calendar_view_week
+                                    }
+                                )
+                                val baseIconRes = when (mode) {
+                                    CalendarAgendaViewMode.LIST -> R.drawable.view_agenda
+                                    CalendarAgendaViewMode.DAY -> R.drawable.calendar_view_day
+                                    CalendarAgendaViewMode.WEEK -> R.drawable.calendar_view_week
+                                }
+                                val filledIconRes = when (mode) {
+                                    CalendarAgendaViewMode.LIST -> R.drawable.view_agenda_filled
+                                    CalendarAgendaViewMode.DAY -> R.drawable.calendar_view_day_filled
+                                    CalendarAgendaViewMode.WEEK -> R.drawable.calendar_view_week_filled
+                                }
+
+                                SelectableDropdownMenuItem(
+                                    selected = isSelected,
+                                    onClick = {
+                                        viewMenuExpanded = false
+                                        onAgendaViewModeChange(mode)
+                                    },
+                                    text = { Text(label) },
+                                    shapes = MenuDefaults.itemShape(index, modes.size),
+                                    colors = MenuDefaults.selectableItemColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(baseIconRes),
+                                            contentDescription = null
+                                        )
+                                    },
+                                    selectedLeadingIcon = {
+                                        Icon(
+                                            painter = painterResource(filledIconRes),
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                Box {
+                    IconButton(onClick = { moreMenuExpanded = true }) {
+                        BadgedBox(badge = {
+                            if (categoriesEnabled && categoryFilter is CategoryFilter.Selected) Badge()
+                        }) {
+                            Icon(painter = painterResource(R.drawable.more_vert),
+                                contentDescription = if (categoriesEnabled && categoryFilter is CategoryFilter.Selected)
+                                    stringResource(R.string.calendar_more_filtered, categoryFilter.ids.size)
+                                else stringResource(R.string.calendar_more))
+                        }
+                    }
+                    DropdownMenuPopup(
+                        expanded = moreMenuExpanded,
+                        onDismissRequest = { moreMenuExpanded = false }
+                    ) {
+                        DropdownMenuGroup(
+                            shapes = MenuDefaults.groupShapes()
+                        ) {
+                            if (categoriesEnabled) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            when (categoryFilter) {
+                                                is CategoryFilter.Selected -> stringResource(
+                                                    R.string.filter_categories_active,
+                                                    categoryFilter.ids.size
+                                                )
+                                                else -> stringResource(R.string.calendar_filter)
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        moreMenuExpanded = false
+                                        onFilterClick()
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            painter = painterResource(R.drawable.filter_list),
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                            }
+
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.calendar_go_today)) },
+                                onClick = {
+                                    moreMenuExpanded = false
+                                    scrollTriggerMonth = YearMonth.from(today)
+                                    scrollTriggerStamp = System.currentTimeMillis()
+                                    onTodayClick()
+                                },
+                                leadingIcon = {
+                                    TodayIcon(
+                                        outlineColor = MaterialTheme.colorScheme.onSurface,
+                                        dotColor = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            )
+                        }
+                    }
                 }
             }
         }

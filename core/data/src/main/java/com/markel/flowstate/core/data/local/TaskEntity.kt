@@ -19,5 +19,6 @@ data class TaskEntity(
     val dueDate: Long? = null,
     val completedAt: Long? = null,
     val reminderTime: Long? = null,
-    val categoryId: Int? = null
+    val categoryId: Int? = null,
+    val dueTimeMinutes: Int? = null
 )

@@ -17,6 +17,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.markel.flowstate.core.designsystem.R
 import com.markel.flowstate.core.designsystem.components.AnimatedUndoFab
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.designsystem.ui.rememberFabVisibilityState
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.CalendarContent
@@ -42,6 +43,7 @@ fun CalendarScreen(
 
     val uiState by viewModel.uiState.collectAsState()
     val draft by taskViewModel.draft.collectAsStateWithLifecycle()
+    val agendaViewMode by viewModel.agendaViewMode.collectAsStateWithLifecycle()
 
     var showUndoButton by remember { mutableStateOf(false) }
     var pendingUndoTask by remember { mutableStateOf<Task?>(null) }
@@ -49,10 +51,20 @@ fun CalendarScreen(
     var showFilterSheet by remember { mutableStateOf(false) }
 
     // ── Scroll-aware FAB visibility ────────────────────────
-    // The Calendar list has no empty case.
-    val calendarListState = rememberLazyListState()
+    // Two scroll owners, one per "axis":
+    //  - agendaListState: the agenda (LIST). DailyTasksSection owns its own
+    //    list and only mirrors its position here, for the FAB.
+    //  - hourlyListState: Day + Week share this one instance. Same items, same
+    //    hour scale, so the scroll is shared by construction.
+    val agendaListState = rememberLazyListState()
+    val hourlyListState = rememberLazyListState()
+    val activeListState = if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+        agendaListState
+    } else {
+        hourlyListState
+    }
     val fabVisible by rememberFabVisibilityState(
-        lazyListState = calendarListState,
+        lazyListState = activeListState,
     )
 
     LaunchedEffect(showUndoButton) {
@@ -74,6 +86,7 @@ fun CalendarScreen(
                     (uiState as? CalendarUiState.Success)?.selectedDate?.let { date ->
                         val millis = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli()
                         taskViewModel.updateDraftDueDate(millis)
+                        taskViewModel.updateDraftDueTime(null)
                     }
                     showCreationSheet = true
                 },
@@ -108,6 +121,8 @@ fun CalendarScreen(
                     }
                     is CalendarUiState.Success -> {
                         CalendarContent(
+                            agendaViewMode = agendaViewMode,
+                            onAgendaViewModeChange = viewModel::setAgendaViewMode,
                             tasksByDate = state.tasksByDate,
                             selectedDate = state.selectedDate,
                             today = state.today,
@@ -127,7 +142,8 @@ fun CalendarScreen(
 
                                 }
                             },
-                            listState = calendarListState
+                            listState = agendaListState,
+                            hourlyListState = hourlyListState,
                         )
                     }
                 }
@@ -154,6 +170,8 @@ fun CalendarScreen(
                         onPriorityChange = { taskViewModel.updateDraftPriority(it) },
                         dueDate = draft.dueDate,
                         onDueDateChange = { taskViewModel.updateDraftDueDate(it) },
+                        dueTimeMinutes = draft.dueTimeMinutes,
+                        onDueTimeChange = { taskViewModel.updateDraftDueTime(it) },
                         reminderTime = draft.reminderTime,
                         onReminderTimeChange = { taskViewModel.updateDraftReminderTime(it) },
                         onSave = { _, _, _, _, _ ->

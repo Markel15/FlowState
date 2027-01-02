@@ -1,8 +1,21 @@
 package com.markel.flowstate.feature.calendar.components
 
+import androidx.compose.runtime.withFrameNanos
+import com.markel.flowstate.feature.calendar.components.hourly.weekGutter
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -16,28 +29,39 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Velocity
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
+import com.markel.flowstate.core.data.CalendarAgendaViewMode
 import com.markel.flowstate.core.data.CategoryFilter
 import com.markel.flowstate.core.domain.Task
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarMonthHeader
 import com.markel.flowstate.feature.calendar.components.calendarview.CalendarWeekdaysHeader
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.CollapsibleCalendar
 import com.markel.flowstate.feature.calendar.components.calendarview.collapsible.rememberCollapsibleCalendarState
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyAgenda
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyHourHeight
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyMorphMillis
+import com.markel.flowstate.feature.calendar.components.hourly.HourlyTimelineItemIndex
+import com.markel.flowstate.feature.calendar.components.hourly.initialHourlyAnchorMinutes
+import com.markel.flowstate.feature.calendar.components.hourly.weekDates
 import com.markel.flowstate.feature.calendar.components.taskslist.DailyTasksSection
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.temporal.TemporalAdjusters
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
 fun CalendarContent(
+    agendaViewMode: CalendarAgendaViewMode = CalendarAgendaViewMode.LIST,
+    onAgendaViewModeChange: (CalendarAgendaViewMode) -> Unit = {},
     tasksByDate: Map<LocalDate, List<Task>>,
     selectedDate: LocalDate,
     onDateSelected: (LocalDate) -> Unit,
@@ -45,7 +69,10 @@ fun CalendarContent(
     onTaskClick: (Int) -> Unit,
     // Hoisted from CalendarScreen so that the screen can derive
     // FAB visibility from the same LazyListState that drives this list.
+    // Agenda (LIST) position; DailyTasksSection mirrors into it for the FAB.
     listState: LazyListState,
+    // Day + Week share this single state: same items, same hour scale.
+    hourlyListState: LazyListState,
     today: LocalDate = LocalDate.now(),
     categoriesEnabled: Boolean = false,
     categoryFilter: CategoryFilter = CategoryFilter.All,
@@ -157,6 +184,65 @@ fun CalendarContent(
         }
     }
 
+    // The morph between the day and the week layout
+    val weekLayout = agendaViewMode == CalendarAgendaViewMode.WEEK
+    val hourlyProgress = remember { Animatable(if (weekLayout) 1f else 0f) }
+    LaunchedEffect(weekLayout) {
+        // Let the seven columns compose while nothing moves yet, so that cost
+        // does not land in the first frames of the animation.
+        withFrameNanos { }
+        withFrameNanos { }
+        hourlyProgress.animateTo(
+            targetValue = if (weekLayout) 1f else 0f,
+            animationSpec = tween(durationMillis = HourlyMorphMillis, easing = FastOutSlowInEasing)
+        )
+    }
+    // Handed down as a lambda: the value is only read in layout and draw.
+    val morphProgress = remember { { hourlyProgress.value } }
+
+    // The week the hourly agenda draws, and where the selected day sits in it.
+    val hourlyWeek = remember(selectedDate, firstDayOfWeek) {
+        weekDates(selectedDate, firstDayOfWeek)
+    }
+    val hourlySelectedIndex = hourlyWeek.indexOf(selectedDate)
+
+    /*
+     * Initial placement of the hourly scroll.
+     */
+    var hourlyAnchorApplied by rememberSaveable { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val currentTasksByDate by rememberUpdatedState(tasksByDate)
+    LaunchedEffect(agendaViewMode) {
+        if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+            hourlyAnchorApplied = false
+            return@LaunchedEffect
+        }
+        if (hourlyAnchorApplied) return@LaunchedEffect
+        val days = if (agendaViewMode == CalendarAgendaViewMode.WEEK) {
+            weekDates(selectedDate, firstDayOfWeek)
+        } else {
+            listOf(selectedDate)
+        }
+        val minutes = initialHourlyAnchorMinutes(
+            days = days,
+            today = today,
+            nowMinutes = LocalTime.now().toSecondOfDay() / 60,
+            tasksByDate = currentTasksByDate,
+        )
+        hourlyListState.scrollToItem(
+            HourlyTimelineItemIndex,
+            with(density) { (HourlyHourHeight * (minutes / 60f)).roundToPx() },
+        )
+        hourlyAnchorApplied = true
+    }
+
+    // The list that is actually on screen: the fold watchdog must observe that one
+    val activeListState = if (agendaViewMode == CalendarAgendaViewMode.LIST) {
+        listState
+    } else {
+        hourlyListState
+    }
+
     /*
      * Watchdog (event-driven): the fold must NEVER rest at an intermediate
      * position. It observes the PROGRESS itself, not the flags around it: to
@@ -166,7 +252,7 @@ fun CalendarContent(
      * pending wait, so the check only runs once the progress has stopped moving.
      */
     val currentSelectedDate by rememberUpdatedState(selectedDate)
-    LaunchedEffect(calendarState, listState) {
+    LaunchedEffect(calendarState, activeListState) {
         snapshotFlow { calendarState.progress.value }
             .filter { it > 0.0001f && it < 0.9999f } // only mid-states matter
             .collectLatest {
@@ -175,7 +261,7 @@ fun CalendarContent(
                 val progress = calendarState.progress.value
                 val idle = !calendarState.isSettling &&
                     !calendarState.isDragging &&
-                    !listState.isScrollInProgress
+                    !activeListState.isScrollInProgress
                 if (idle && progress > 0.0001f && progress < 0.9999f) {
                     calendarState.settleAsync(0f, currentSelectedDate)
                 }
@@ -190,6 +276,8 @@ fun CalendarContent(
     ) {
         // MONTH HEADER
         CalendarMonthHeader(
+            agendaViewMode = agendaViewMode,
+            onAgendaViewModeChange = onAgendaViewModeChange,
             isExpanded = calendarState.isExpanded,
             monthState = calendarState.monthState,
             weekState = calendarState.weekState,
@@ -213,7 +301,8 @@ fun CalendarContent(
         )
 
         // WEEKDAYS
-        CalendarWeekdaysHeader()
+        // Week grid columns start after the time gutter; at 0f the calendar is full width.
+        CalendarWeekdaysHeader(modifier = Modifier.weekGutter(morphProgress))
 
         // CALENDAR — month ⇄ week as one continuous element
         CollapsibleCalendar(
@@ -224,17 +313,64 @@ fun CalendarContent(
             firstDayOfWeek = firstDayOfWeek,
             onDateSelected = handleDateSelected,
             monthDayMemory = monthDayMemory,
-            weekDayMemory = weekDayMemory
+            weekDayMemory = weekDayMemory,
+            modifier = Modifier.weekGutter(morphProgress),
         )
 
-        // TASKS LIST
-        DailyTasksSection(
-            startDate = selectedDate,
-            tasksByDate = tasksByDate,
-            listState = listState,
-            today = today,
-            onTaskToggle = onTaskToggle,
-            onTaskClick = onTaskClick
-        )
+        /*
+         * The agenda and the hourly views are two readings of the same day, so
+         * the change between them is a crossfade in place.
+         */
+        AnimatedContent(
+            targetState = agendaViewMode == CalendarAgendaViewMode.LIST,
+            transitionSpec = {
+                fadeIn(
+                    animationSpec = tween(
+                        durationMillis = AgendaFadeInMillis,
+                        delayMillis = AgendaFadeOutMillis,
+                        easing = LinearOutSlowInEasing,
+                    ),
+                ) togetherWith fadeOut(
+                    animationSpec = tween(
+                        durationMillis = AgendaFadeOutMillis,
+                        easing = FastOutLinearInEasing,
+                    ),
+                )
+            },
+            modifier = Modifier.fillMaxSize(),
+            label = "agendaMode",
+        ) { isAgenda ->
+            if (isAgenda) {
+                DailyTasksSection(
+                    startDate = selectedDate,
+                    tasksByDate = tasksByDate,
+                    listState = listState,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick
+                )
+            } else {
+                // Day and week are the same component so switching between them does not swap composables.
+                HourlyAgenda(
+                    week = hourlyWeek,
+                    selectedIndex = hourlySelectedIndex,
+                    progress = morphProgress,
+                    weekLayout = weekLayout,
+                    tasksByDate = tasksByDate,
+                    listState = hourlyListState,
+                    today = today,
+                    onTaskToggle = onTaskToggle,
+                    onTaskClick = onTaskClick,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        }
     }
 }
+
+/**
+ * The agenda leaves in [AgendaFadeOutMillis] and only then the hourly view
+ * arrives: the two are never half visible at once.
+ */
+private const val AgendaFadeOutMillis = 90
+private const val AgendaFadeInMillis = 210

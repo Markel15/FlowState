@@ -108,7 +108,7 @@ fun AppearanceScreen(
                                 checked = currentThemeMode == mode,
                                 onCheckedChange = { onThemeModeChange(mode) },
                                 modifier = Modifier.weight(1f),
-                                colors = ToggleButtonDefaults.toggleButtonColors(
+                                colors = ToggleButtonDefaults.colors(
                                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                 ),
                             ) {
@@ -240,7 +240,7 @@ fun AppearanceScreen(
                                     checked = currentCardHeight == mode,
                                     onCheckedChange = { onCardHeightChange(mode) },
                                     modifier = Modifier.weight(1f),
-                                    colors = ToggleButtonDefaults.toggleButtonColors(
+                                    colors = ToggleButtonDefaults.colors(
                                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow
                                     ),
                                 ) {

@@ -99,7 +99,8 @@ fun FlowBottomBar(
                         selectedIconColor = MaterialTheme.colorScheme.primary,
                         unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant
                             .copy(alpha = 0.7f),
-                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        selectedTextColorTopIconPosition = MaterialTheme.colorScheme.onSurface,
+                        selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onSurface,
                         unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                             .copy(alpha = 0.9f)
                     )

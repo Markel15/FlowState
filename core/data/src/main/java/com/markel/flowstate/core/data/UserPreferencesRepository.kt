@@ -40,6 +40,17 @@ class UserPreferencesRepository @Inject constructor(
         context.dataStore.edit { it[CALENDAR_VIEW_MODE] = mode }
     }
 
+    private val CALENDAR_AGENDA_VIEW_MODE = stringPreferencesKey("calendar_agenda_view_mode")
+
+    val calendarAgendaViewMode: Flow<CalendarAgendaViewMode> = context.dataStore.data.map { prefs ->
+        CalendarAgendaViewMode.entries.firstOrNull { it.name == prefs[CALENDAR_AGENDA_VIEW_MODE] }
+            ?: CalendarAgendaViewMode.LIST
+    }
+
+    suspend fun saveCalendarAgendaViewMode(mode: CalendarAgendaViewMode) {
+        context.dataStore.edit { it[CALENDAR_AGENDA_VIEW_MODE] = mode.name }
+    }
+
     // ── Bottom navigation configuration ───────────────────────────────────
 
     /** Ordered list of tab names (e.g. ["TASKS","CALENDAR","HABITS","MOOD","SETTINGS"]). */
